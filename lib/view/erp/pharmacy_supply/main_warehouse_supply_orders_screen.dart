@@ -18,6 +18,7 @@ class MainWarehouseSupplyOrdersScreen extends StatefulWidget {
 
 class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrdersScreen> {
   String _statusFilter = 'طلبات معلقة';
+  String _departmentFilter = 'الكل';
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
 
@@ -38,11 +39,22 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
       if (_statusFilter == 'تم الصرف' && status != 'تم الصرف') return false;
       if (_statusFilter == 'تم الاستلام بالفرع' && status != 'تم الاستلام بالفرع') return false;
 
+      final isLab = order['department'] == 'lab' ||
+          (order['branchName'] ?? '').toString().contains('مختبر');
+      if (_departmentFilter == 'lab' && !isLab) return false;
+      if (_departmentFilter == 'pharmacy' && isLab) return false;
+
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final id = order['id'].toString().toLowerCase();
-        final branch = order['branchName'].toString().toLowerCase();
-        return id.contains(q) || branch.contains(q);
+        final id = (order['id'] ?? '').toString().toLowerCase();
+        final branch = (order['branchName'] ?? '').toString().toLowerCase();
+        final location = (order['branchLocation'] ?? '').toString().toLowerCase();
+        final phone = (order['branchPhone'] ?? '').toString().toLowerCase();
+        final items = (order['items'] as List?) ?? const [];
+        final matchesItem = items.any((it) =>
+            (it['name'] ?? '').toString().toLowerCase().contains(q) ||
+            (it['sku'] ?? '').toString().toLowerCase().contains(q));
+        return id.contains(q) || branch.contains(q) || location.contains(q) || phone.contains(q) || matchesItem;
       }
       return true;
     }).toList();
@@ -55,60 +67,104 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
           children: [
             // Top Header Bar matching Screenshot 3
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               color: Colors.white,
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   const ErpBreadcrumb(items: ['المخزن الرئيسي', 'طلبات الإمداد']),
-                  const Spacer(),
-                  // Search Box
-                  Container(
-                    width: 220,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF4F6F8),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFE0E0E0)),
-                    ),
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (v) => setState(() => _searchQuery = v),
-                      style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12),
-                      decoration: const InputDecoration(
-                        hintText: 'بحث...',
-                        hintStyle: TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
-                        prefixIcon: Icon(Icons.search, size: 18, color: AppColors.textGray),
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      // Search Box
+                      Container(
+                        width: 240,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF4F6F8),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFE0E0E0)),
+                        ),
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (v) => setState(() => _searchQuery = v),
+                          style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12),
+                          decoration: InputDecoration(
+                            hintText: 'بحث برقم الطلب أو الفرع أو الصنف...',
+                            hintStyle: const TextStyle(fontFamily: 'TajawalR', fontSize: 11.5, color: AppColors.textGray),
+                            prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.textGray),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 15),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  )
+                                : null,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  // Dropdown filter matching top left of Screenshot 3
-                  Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFE0E0E0)),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _statusFilter,
-                        icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.textGray),
-                        style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _statusFilter = v);
-                        },
-                        items: const [
-                          DropdownMenuItem(value: 'طلبات معلقة', child: Text('طلبات معلقة')),
-                          DropdownMenuItem(value: 'تم الصرف', child: Text('تم الصرف')),
-                          DropdownMenuItem(value: 'تم الاستلام بالفرع', child: Text('تم الاستلام بالفرع')),
-                          DropdownMenuItem(value: 'الكل', child: Text('جميع الطلبات')),
-                        ],
+                      // Department filter
+                      Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFE0E0E0)),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _departmentFilter,
+                            icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.textGray),
+                            style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _departmentFilter = v);
+                            },
+                            items: const [
+                              DropdownMenuItem(value: 'الكل', child: Text('كل الأقسام')),
+                              DropdownMenuItem(value: 'pharmacy', child: Text('الصيدلية')),
+                              DropdownMenuItem(value: 'lab', child: Text('المختبر')),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                      // Dropdown filter matching top left of Screenshot 3
+                      Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0xFFE0E0E0)),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: _statusFilter,
+                            icon: const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.textGray),
+                            style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                            onChanged: (v) {
+                              if (v != null) setState(() => _statusFilter = v);
+                            },
+                            items: const [
+                              DropdownMenuItem(value: 'طلبات معلقة', child: Text('طلبات معلقة')),
+                              DropdownMenuItem(value: 'تم الصرف', child: Text('تم الصرف')),
+                              DropdownMenuItem(value: 'تم الاستلام بالفرع', child: Text('تم الاستلام بالفرع')),
+                              DropdownMenuItem(value: 'الكل', child: Text('جميع الطلبات')),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -132,7 +188,19 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
                       )
                     : LayoutBuilder(
                         builder: (context, constraints) {
-                          int crossAxisCount = constraints.maxWidth > 1100 ? 3 : (constraints.maxWidth > 700 ? 2 : 1);
+                          final crossAxisCount = constraints.maxWidth > 1100
+                              ? 3
+                              : (constraints.maxWidth > 700 ? 2 : 1);
+                          if (crossAxisCount == 1) {
+                            return Column(
+                              children: [
+                                for (int i = 0; i < filtered.length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 16),
+                                  _buildOrderCard(filtered[i], expandSpacer: false),
+                                ],
+                              ],
+                            );
+                          }
                           return GridView.builder(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
@@ -140,7 +208,7 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
                               crossAxisCount: crossAxisCount,
                               crossAxisSpacing: 20,
                               mainAxisSpacing: 20,
-                              mainAxisExtent: 220,
+                              mainAxisExtent: 280,
                             ),
                             itemCount: filtered.length,
                             itemBuilder: (context, idx) {
@@ -158,8 +226,28 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
     );
   }
 
-  Widget _buildOrderCard(Map<String, dynamic> order) {
-    final status = order['status'] ?? 'معلق';
+  Widget _buildOrderCard(Map<String, dynamic> order, {bool expandSpacer = true}) {
+    final status = (order['status'] ?? 'معلق').toString();
+    final isLab = order['department'] == 'lab' ||
+        (order['branchName'] ?? '').toString().contains('مختبر');
+    final itemCount = ((order['items'] as List?) ?? const []).length;
+
+    Color statusBg;
+    Color statusFg;
+    Color statusBorder;
+    if (status == 'تم الاستلام بالفرع') {
+      statusBg = const Color(0xFF0F6224).withValues(alpha: 0.1);
+      statusFg = const Color(0xFF0F6224);
+      statusBorder = const Color(0xFF0F6224);
+    } else if (status == 'تم الصرف') {
+      statusBg = Colors.blue.shade50;
+      statusFg = Colors.blue.shade800;
+      statusBorder = Colors.blue.shade300;
+    } else {
+      statusBg = Colors.amber.shade50;
+      statusFg = Colors.amber.shade900;
+      statusBorder = Colors.amber.shade400;
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -178,40 +266,75 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
       child: Column(
         children: [
           // Header Status & Date
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                order['date'] ?? '',
-                style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFFE0E0E0)),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Text(
+                  order['date'] ?? '',
+                  style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
                 ),
-                child: Text(
-                  status,
-                  style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: AppColors.textGray),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isLab ? Colors.purple.shade50 : Colors.teal.shade50,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        isLab ? 'المختبر' : 'الصيدلية',
+                        style: TextStyle(
+                          fontFamily: 'TajawalM',
+                          fontSize: 10,
+                          color: isLab ? Colors.purple.shade800 : Colors.teal.shade800,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusBg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: statusBorder),
+                      ),
+                      child: Text(
+                        status,
+                        style: TextStyle(fontFamily: 'TajawalM', fontSize: 10.5, color: statusFg, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Branch Name
+          // Branch Name & Item count
           Text(
             order['branchName'] ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontFamily: 'TajawalM',
-              fontSize: 16,
+              fontSize: 15.5,
               fontWeight: FontWeight.bold,
               color: Color(0xFF800020),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          Text(
+            'رقم الطلب: ${order['id']} • $itemCount أصناف',
+            style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
+          ),
+          const SizedBox(height: 10),
 
           // Location info pill
           Container(
@@ -225,9 +348,13 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
               children: [
                 const Icon(Icons.location_on, size: 14, color: Colors.green),
                 const SizedBox(width: 6),
-                Text(
-                  order['branchLocation'] ?? '',
-                  style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textDark),
+                Flexible(
+                  child: Text(
+                    order['branchLocation'] ?? '',
+                    style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textDark),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -253,7 +380,7 @@ class _MainWarehouseSupplyOrdersScreenState extends State<MainWarehouseSupplyOrd
               ],
             ),
           ),
-          const Spacer(),
+          if (expandSpacer) const Spacer() else const SizedBox(height: 14),
 
           // Green Action Button matching Screenshot 3
           SizedBox(

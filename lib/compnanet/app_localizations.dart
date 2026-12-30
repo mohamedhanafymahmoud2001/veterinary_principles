@@ -73,6 +73,21 @@ class AppLocalizations {
       'snack_register_success': 'تم إنشاء الحساب بنجاح!',
       'snack_otp_resent': 'تم إرسال رمز التحقق من جديد',
       'snack_password_reset_success': 'تم تغيير كلمة المرور بنجاح!',
+
+      // Navbar & Footer
+      'nav_home': 'الرئيسية',
+      'nav_about': 'تعرف علينا',
+      'nav_services': 'الخدمات',
+      'nav_blog': 'مقالات طبية',
+      'nav_contact': 'اتصل بنا',
+      'nav_book_now': 'احجز موعد',
+      'nav_login': 'تسجيل دخول',
+      'nav_erp_panel': 'نظام ERP',
+      'footer_tagline': 'نقدم خدمات بيطرية متكاملة وعالية الجودة\nلحيوانات المزرعة والحيوانات الأليفة.',
+      'footer_quick_links': 'روابط سريعة',
+      'footer_policies': 'السياسات والشروط',
+      'footer_privacy': 'سياسة الخصوصية',
+      'footer_terms': 'سياسة وشروط الاستخدام',
     },
     'en': {
       // Branding Layouts
@@ -136,6 +151,21 @@ class AppLocalizations {
       'snack_register_success': 'Account created successfully!',
       'snack_otp_resent': 'Verification code resent successfully',
       'snack_password_reset_success': 'Password reset completed!',
+
+      // Navbar & Footer
+      'nav_home': 'Home',
+      'nav_about': 'About Us',
+      'nav_services': 'Services',
+      'nav_blog': 'Medical Articles',
+      'nav_contact': 'Contact Us',
+      'nav_book_now': 'Book Appointment',
+      'nav_login': 'Sign In',
+      'nav_erp_panel': 'ERP System',
+      'footer_tagline': 'Integrated, high-quality veterinary services\nfor farm animals and pets.',
+      'footer_quick_links': 'Quick Links',
+      'footer_policies': 'Policies & Terms',
+      'footer_privacy': 'Privacy Policy',
+      'footer_terms': 'Terms of Use',
     }
   };
 

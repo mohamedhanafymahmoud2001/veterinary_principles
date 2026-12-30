@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
+
+import '../erp_shared_widgets.dart';
 
 class FoundingJourneyScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -13,35 +17,21 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
-  final List<Map<String, String>> _milestones = [
-    {'title': 'عيادة الحيوانات الصغيرة', 'year': '2020'},
-    {'title': 'عيادة الحيوانات الصغيرة', 'year': '2022'},
-    {'title': 'عيادة الحيوانات الصغيرة', 'year': '2024'},
-    {'title': 'عيادة الحيوانات الصغيرة', 'year': '2025'},
-    {'title': 'عيادة الحيوانات الصغيرة', 'year': '2026'},
-  ];
-
-  List<Map<String, String>> get _filtered => _milestones
-      .where((m) =>
-          m['title']!.contains(_searchQuery) ||
-          m['year']!.contains(_searchQuery))
-      .toList();
-
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _showAddDialog() {
-    _showFormDialog(null, null);
+  void _showAddDialog(WebsiteSettingsProvider webProv) {
+    _showFormDialog(webProv, null, null);
   }
 
-  void _showEditDialog(int index) {
-    _showFormDialog(_milestones[index], index);
+  void _showEditDialog(WebsiteSettingsProvider webProv, Map<String, String> milestone, int index) {
+    _showFormDialog(webProv, milestone, index);
   }
 
-  void _showFormDialog(Map<String, String>? milestone, int? index) {
+  void _showFormDialog(WebsiteSettingsProvider webProv, Map<String, String>? milestone, int? index) {
     final isEdit = milestone != null;
     final titleCtrl = TextEditingController(text: milestone?['title'] ?? '');
     final yearCtrl = TextEditingController(text: milestone?['year'] ?? '');
@@ -49,7 +39,7 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => Directionality(
+      builder: (ctx) => ErpManagedControllers(controllers: [titleCtrl, yearCtrl], child: Directionality(
         textDirection: TextDirection.rtl,
         child: Dialog(
           backgroundColor: Colors.white,
@@ -88,19 +78,18 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
                       ElevatedButton(
                         onPressed: () {
                           if (titleCtrl.text.trim().isEmpty || yearCtrl.text.trim().isEmpty) return;
-                          setState(() {
-                            if (isEdit) {
-                              _milestones[index!] = {
-                                'title': titleCtrl.text.trim(),
-                                'year': yearCtrl.text.trim(),
-                              };
-                            } else {
-                              _milestones.add({
-                                'title': titleCtrl.text.trim(),
-                                'year': yearCtrl.text.trim(),
-                              });
-                            }
-                          });
+                          if (isEdit) {
+                            webProv.updateMilestone(
+                              index!,
+                              title: titleCtrl.text.trim(),
+                              year: yearCtrl.text.trim(),
+                            );
+                          } else {
+                            webProv.addMilestone(
+                              title: titleCtrl.text.trim(),
+                              year: yearCtrl.text.trim(),
+                            );
+                          }
                           Navigator.of(ctx).pop();
                         },
                         style: ElevatedButton.styleFrom(
@@ -139,11 +128,11 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
-  void _showDeleteDialog(int index) {
+  void _showDeleteDialog(WebsiteSettingsProvider webProv, Map<String, String> item, int index) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
@@ -155,7 +144,7 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
           title: const Text('تأكيد الحذف',
               style: TextStyle(fontFamily: 'TajawalM', fontSize: 15, fontWeight: FontWeight.bold)),
           content: Text(
-            'هل أنت متأكد من حذف "${_milestones[index]['title']}" (${_milestones[index]['year']})؟',
+            'هل أنت متأكد من حذف "${item['title']}" (${item['year']})؟',
             style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: Colors.red[800]),
           ),
           actions: [
@@ -165,7 +154,7 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                setState(() => _milestones.removeAt(index));
+                webProv.deleteMilestone(index);
                 Navigator.of(ctx).pop();
               },
               style: ElevatedButton.styleFrom(
@@ -222,7 +211,14 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filtered;
+    final webProv = context.watch<WebsiteSettingsProvider>();
+    final allMilestones = webProv.milestones;
+    final filteredIndices = <int>[
+      for (int i = 0; i < allMilestones.length; i++)
+        if ((allMilestones[i]['title'] ?? '').contains(_searchQuery) ||
+            (allMilestones[i]['year'] ?? '').contains(_searchQuery))
+          i,
+    ];
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -239,7 +235,10 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
                   children: [
                     // Breadcrumb
                     Expanded(
-                      child: _buildBreadcrumb(),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: _buildBreadcrumb(),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     // Search Field
@@ -277,7 +276,7 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
                 child: Row(
                   children: [
                     ElevatedButton.icon(
-                      onPressed: _showAddDialog,
+                      onPressed: () => _showAddDialog(webProv),
                       icon: const Icon(Icons.add, size: 16, color: Colors.white),
                       label: const Text(
                         'إضافة جديد',
@@ -297,7 +296,7 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
 
               // Cards Grid
               Expanded(
-                child: filtered.isEmpty
+                child: filteredIndices.isEmpty
                     ? const Center(
                         child: Text(
                           'لا توجد نتائج',
@@ -309,16 +308,15 @@ class _FoundingJourneyScreenState extends State<FoundingJourneyScreen> {
                         child: Wrap(
                           spacing: 14,
                           runSpacing: 14,
-                          children: List.generate(filtered.length, (i) {
-                            final m = filtered[i];
-                            final realIndex = _milestones.indexOf(m);
+                          children: filteredIndices.map((realIndex) {
+                            final m = allMilestones[realIndex];
                             return _MilestoneCard(
                               title: m['title'] ?? '',
                               year: m['year'] ?? '',
-                              onEdit: () => _showEditDialog(realIndex),
-                              onDelete: () => _showDeleteDialog(realIndex),
+                              onEdit: () => _showEditDialog(webProv, m, realIndex),
+                              onDelete: () => _showDeleteDialog(webProv, m, realIndex),
                             );
-                          }),
+                          }).toList(),
                         ),
                       ),
               ),
@@ -467,7 +465,7 @@ class _MilestoneCard extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               const Text(
-                'الأعام :',
+                'العام :',
                 style: TextStyle(
                   fontFamily: 'TajawalR',
                   fontSize: 12.5,

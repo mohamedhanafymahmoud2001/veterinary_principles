@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
 
 class WorkTeamScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -10,17 +12,14 @@ class WorkTeamScreen extends StatefulWidget {
 }
 
 class _WorkTeamScreenState extends State<WorkTeamScreen> {
-  // Current team image
-  String _teamImageAsset = 'assets/images/center.png';
-
   final List<String> _mockImages = [
     'assets/images/center.png',
     'assets/images/center2.png',
     'assets/images/Article.png',
   ];
 
-  void _showEditDialog() {
-    String currentImage = _teamImageAsset;
+  void _showEditDialog(WebsiteSettingsProvider webProv) {
+    String currentImage = webProv.teamImage;
 
     showDialog(
       context: context,
@@ -67,7 +66,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                         const Spacer(),
                         ElevatedButton(
                           onPressed: () {
-                            setState(() => _teamImageAsset = currentImage);
+                            webProv.updateTeamImage(currentImage);
                             Navigator.of(ctx).pop();
                           },
                           style: ElevatedButton.styleFrom(
@@ -178,6 +177,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final webProv = context.watch<WebsiteSettingsProvider>();
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Column(
@@ -223,7 +223,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                           children: [
                             // Edit button
                             GestureDetector(
-                              onTap: _showEditDialog,
+                              onTap: () => _showEditDialog(webProv),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 16, vertical: 8),
@@ -266,7 +266,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: Image.asset(
-                            _teamImageAsset,
+                            webProv.teamImage,
                             height: 240,
                             width: double.infinity,
                             fit: BoxFit.cover,

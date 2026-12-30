@@ -1,10 +1,16 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../compnanet/app_colors.dart';
 import '../../../compnanet/app_navbar.dart';
 import '../../../compnanet/app_footer.dart';
 import '../../../compnanet/section_header.dart';
 import '../../../compnanet/animated_section.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../prov/lab_provider.dart';
+import '../../../prov/website_settings_provider.dart';
 
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
@@ -19,6 +25,7 @@ class _AboutScreenState extends State<AboutScreen>
   late AnimationController _headerController;
   late Animation<double> _headerFade;
   late Animation<Offset> _headerSlide;
+  Timer? _headerTimer;
 
   @override
   void initState() {
@@ -39,13 +46,14 @@ class _AboutScreenState extends State<AboutScreen>
       curve: Curves.easeOut,
     ));
 
-    Future.delayed(const Duration(milliseconds: 100), () {
+    _headerTimer = Timer(const Duration(milliseconds: 100), () {
       if (mounted) _headerController.forward();
     });
   }
 
   @override
   void dispose() {
+    _headerTimer?.cancel();
     _scrollController.dispose();
     _headerController.dispose();
     super.dispose();
@@ -53,31 +61,28 @@ class _AboutScreenState extends State<AboutScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: Column(
-          children: [
-            const AppNavbar(currentIndex: 1),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    _buildPageHeader(),
-                    _buildOurStorySection(),
-                    _buildTeamSection(),
-                    _buildTimelineSection(),
-                    _buildBranchesSection(),
-                    _buildCtaBanner(),
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 1),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  _buildPageHeader(),
+                  _buildOurStorySection(),
+                  _buildTeamSection(),
+                  _buildTimelineSection(),
+                  _buildBranchesSection(),
+                  _buildCtaBanner(),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -136,6 +141,17 @@ class _AboutScreenState extends State<AboutScreen>
   // 2. OUR STORY SECTION
   // ─────────────────────────────────────────────
   Widget _buildOurStorySection() {
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+    final storyTitle = webProv?.storyTitle ?? 'قصة بدايتنا ورسالتنا';
+    final storyDesc = webProv?.storyDescription ??
+        'تأسس مختبر المبادئ البيطري في عام 2017 ليكون الرائد في تقديم خدمات التحاليل والتشخيصات البيطرية المتقدمة في المنطقة الشرقية. نعمل بشغف لتقديم أفضل الحلول العلاجية والوقائية التي تضمن سلامة وصحة حيواناتكم.';
+    final storyImage = webProv?.storyImage ?? 'assets/images/center.png';
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
       child: LayoutBuilder(
@@ -150,6 +166,7 @@ class _AboutScreenState extends State<AboutScreen>
                 child: Container(
                   height: 350,
                   decoration: BoxDecoration(
+                    color: AppColors.inputBackground,
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
@@ -158,9 +175,10 @@ class _AboutScreenState extends State<AboutScreen>
                         offset: const Offset(0, 8),
                       ),
                     ],
-                    image: const DecorationImage(
-                      image: AssetImage('assets/images/center.png'),
+                    image: DecorationImage(
+                      image: AssetImage(storyImage),
                       fit: BoxFit.cover,
+                      onError: (_, __) {},
                     ),
                   ),
                 ),
@@ -190,9 +208,9 @@ class _AboutScreenState extends State<AboutScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'قصة بدايتنا ورسالتنا',
-                      style: TextStyle(
+                    Text(
+                      storyTitle,
+                      style: const TextStyle(
                         fontFamily: 'TajawalM',
                         fontSize: 26,
                         fontWeight: FontWeight.bold,
@@ -200,9 +218,9 @@ class _AboutScreenState extends State<AboutScreen>
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'تأسس مختبر المبادئ البيطري في عام 2017 ليكون الرائد في تقديم خدمات التحاليل والتشخيصات البيطرية المتقدمة في المنطقة الشرقية. نعمل بشغف لتقديم أفضل الحلول العلاجية والوقائية التي تضمن سلامة وصحة حيواناتكم.',
-                      style: TextStyle(
+                    Text(
+                      storyDesc,
+                      style: const TextStyle(
                         fontFamily: 'TajawalR',
                         fontSize: 14,
                         color: AppColors.textGray,
@@ -240,6 +258,14 @@ class _AboutScreenState extends State<AboutScreen>
   // 3. TEAM SECTION
   // ─────────────────────────────────────────────
   Widget _buildTeamSection() {
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+    final teamImage = webProv?.teamImage ?? 'assets/images/employees.png';
+
     return Container(
       color: Colors.grey.shade50,
       padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
@@ -255,6 +281,7 @@ class _AboutScreenState extends State<AboutScreen>
               width: double.infinity,
               height: 400,
               decoration: BoxDecoration(
+                color: AppColors.inputBackground,
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
@@ -263,9 +290,10 @@ class _AboutScreenState extends State<AboutScreen>
                     offset: const Offset(0, 10),
                   ),
                 ],
-                image: const DecorationImage(
-                  image: AssetImage('assets/images/employees.png'),
+                image: DecorationImage(
+                  image: AssetImage(teamImage),
                   fit: BoxFit.cover,
+                  onError: (_, __) {},
                 ),
               ),
             ),
@@ -279,33 +307,57 @@ class _AboutScreenState extends State<AboutScreen>
   // 4. TIMELINE SECTION
   // ─────────────────────────────────────────────
   Widget _buildTimelineSection() {
-    final List<_TimelineItem> items = [
-      const _TimelineItem(
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+
+    const fallbackItems = [
+      _TimelineItem(
         year: '2017',
         title: 'العيادة الأولى',
         desc: 'افتتحنا أول عيادة بيطرية في حفر الباطن، مما شكل بداية رحلتنا في خدمة المجتمع من خلال توفير رعاية بيطرية موثوقة.',
       ),
-      const _TimelineItem(
+      _TimelineItem(
         year: '2019',
         title: 'عيادة الحيوانات الكبيرة',
         desc: 'استمر التوسع بافتتاح عيادة مخصصة للحيوانات الكبيرة بما في ذلك الإبل والخيول لتلبية احتياجات المنطقة.',
       ),
-      const _TimelineItem(
+      _TimelineItem(
         year: '2020',
         title: 'عيادة الحيوانات الصغيرة',
         desc: 'تم إنشاء عيادة جديدة للحيوانات الصغيرة تقدم رعاية متخصصة وتعزز دورنا كشريك موثوق به.',
       ),
-      const _TimelineItem(
+      _TimelineItem(
         year: '2022',
         title: 'مختبر بيطري',
         desc: 'أطلقنا بفخر أول مختبر بيطري في حفر الباطن، حيث أدخلنا تقنيات تشخيصية متطورة لرفع مستوى الرعاية البيطرية.',
       ),
-      const _TimelineItem(
+      _TimelineItem(
         year: '2024',
         title: 'مركز إيواء الإبل',
         desc: 'في خطوة كبيرة إلى الأمام، افتتحنا أول مركز لإيواء الإبل مخصص لرعاية الإبل في المقاطعة الشرقية.',
       ),
     ];
+
+    final List<_TimelineItem> items = List<_TimelineItem>.from((webProv != null && webProv.milestones.isNotEmpty)
+        ? List.generate(webProv.milestones.length.clamp(1, 5), (i) {
+            final m = webProv!.milestones[i];
+            final fb = i < fallbackItems.length ? fallbackItems[i] : fallbackItems.last;
+            final customDesc = (m['description'] ?? '').toString().trim();
+            return _TimelineItem(
+              year: (m['year'] ?? '').toString().trim().isNotEmpty ? m['year']! : fb.year,
+              title: (m['title'] ?? '').toString().trim().isNotEmpty ? m['title']! : fb.title,
+              desc: customDesc.isNotEmpty ? customDesc : fb.desc,
+            );
+          })
+        : fallbackItems);
+    // تخطيط خط الزمن مصمم على 5 محطات ثابتة؛ نكمل بالقيم الافتراضية إذا كانت المحطات أقل
+    while (items.length < 5) {
+      items.add(fallbackItems[items.length]);
+    }
 
     return Container(
       color: Colors.grey.shade50,
@@ -592,26 +644,39 @@ class _AboutScreenState extends State<AboutScreen>
   // 5. BRANCHES SECTION
   // ─────────────────────────────────────────────
   Widget _buildBranchesSection() {
-    final List<_BranchData> branches = [
-      const _BranchData(
-        name: 'مختبر المبادئ البيطري',
-        city: 'الدمام - حي الأثير',
-        phone: '056007298',
-        address: 'الدمام - المنطقة الصناعية - شارع العمال',
-      ),
-      const _BranchData(
-        name: 'عيادة المبادئ البيطرية',
-        city: 'الدمام - سامح الجنوب',
-        phone: '056834761',
-        address: 'الدمام - طريق الملك فهد - حي الفرسان',
-      ),
-      const _BranchData(
-        name: 'صيدلية المبادئ البيطرية',
-        city: 'الدمام - حي النور',
-        phone: '056007298',
-        address: 'الدمام - شارع أبو حدرية العام',
-      ),
-    ];
+    List<_BranchData> branches = [];
+    try {
+      final labProv = context.watch<LabProvider>();
+      final activeBranches = labProv.branches.where((b) => b.isActive).toList();
+      if (activeBranches.isNotEmpty) {
+        branches = activeBranches
+            .map(
+              (b) => _BranchData(
+                name: b.nameAr,
+                city: b.address.split('-').first.trim().isNotEmpty
+                    ? b.address.split('-').first.trim()
+                    : ClinicIdentity.mainCity,
+                phone: b.phone.isNotEmpty ? b.phone : ClinicIdentity.phone,
+                address: b.address,
+              ),
+            )
+            .toList();
+      }
+    } on ProviderNotFoundException {
+      // Fallback to static directory in standalone tests
+    }
+    if (branches.isEmpty) {
+      branches = ClinicIdentity.branchDirectory
+          .map(
+            (b) => _BranchData(
+              name: b['name'] ?? ClinicIdentity.nameAr,
+              city: b['city'] ?? ClinicIdentity.mainCity,
+              phone: b['phone'] ?? ClinicIdentity.phone,
+              address: b['address'] ?? ClinicIdentity.mainAddressAr,
+            ),
+          )
+          .toList();
+    }
 
     return Container(
       color: Colors.grey.shade50,
@@ -646,14 +711,16 @@ class _AboutScreenState extends State<AboutScreen>
                           // Top Map Thumbnail
                           Container(
                             height: 160,
-                            decoration: const BoxDecoration(
-                              borderRadius: BorderRadius.only(
+                            decoration: BoxDecoration(
+                              color: AppColors.inputBackground,
+                              borderRadius: const BorderRadius.only(
                                 topLeft: Radius.circular(16),
                                 topRight: Radius.circular(16),
                               ),
                               image: DecorationImage(
-                                image: AssetImage('assets/images/Google Maps.png'),
+                                image: const AssetImage('assets/images/Google Maps.png'),
                                 fit: BoxFit.cover,
+                                onError: (_, __) {},
                               ),
                             ),
                           ),
@@ -706,12 +773,14 @@ class _AboutScreenState extends State<AboutScreen>
                                   children: [
                                     const Icon(Icons.phone_outlined, size: 16, color: AppColors.textGray),
                                     const SizedBox(width: 8),
-                                    Text(
-                                      branch.phone,
-                                      style: const TextStyle(
-                                        fontFamily: 'TajawalR',
-                                        fontSize: 12,
-                                        color: AppColors.textGray,
+                                    Expanded(
+                                      child: Text(
+                                        branch.phone,
+                                        style: const TextStyle(
+                                          fontFamily: 'TajawalR',
+                                          fontSize: 12,
+                                          color: AppColors.textGray,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -721,7 +790,7 @@ class _AboutScreenState extends State<AboutScreen>
                                 SizedBox(
                                   width: double.infinity,
                                   child: OutlinedButton(
-                                    onPressed: () {},
+                                    onPressed: () => _showBranchInfoDialog(branch),
                                     style: OutlinedButton.styleFrom(
                                       side: BorderSide(color: AppColors.primary.withValues(alpha: 0.3)),
                                       shape: RoundedRectangleBorder(
@@ -767,20 +836,67 @@ class _AboutScreenState extends State<AboutScreen>
     );
   }
 
+  Future<void> _showBranchInfoDialog(_BranchData branch) async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          branch.name,
+          style: const TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('العنوان: ${branch.address}', style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13)),
+            const SizedBox(height: 6),
+            Text('الهاتف: ${branch.phone}', style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13)),
+            const SizedBox(height: 10),
+            const Text('مواعيد العمل:', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            const Text('السبت - الخميس: 8:00 ص - 10:00 م', style: TextStyle(fontFamily: 'TajawalR', fontSize: 12.5)),
+            const Text('الجمعة: 2:00 م - 10:00 م', style: TextStyle(fontFamily: 'TajawalR', fontSize: 12.5)),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              final telUri = Uri(scheme: 'tel', path: branch.phone.replaceAll(RegExp(r'[^0-9+]'), ''));
+              try {
+                await launchUrl(telUri, mode: LaunchMode.externalApplication);
+              } catch (_) {}
+            },
+            child: const Text('اتصال بالفرع', style: TextStyle(fontFamily: 'TajawalM', color: AppColors.primary)),
+          ),
+          TextButton(
+            onPressed: () async {
+              final mapUri = Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(branch.address)}');
+              try {
+                await launchUrl(mapUri, mode: LaunchMode.externalApplication);
+              } catch (_) {}
+            },
+            child: const Text('فتح الخريطة', style: TextStyle(fontFamily: 'TajawalM', color: Color(0xFF0F6224))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إغلاق', style: TextStyle(fontFamily: 'TajawalM', color: AppColors.textGray)),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ─────────────────────────────────────────────
   // 6. CTA BANNER
   // ─────────────────────────────────────────────
   Widget _buildCtaBanner() {
-    return const CtaBanner(
+    return CtaBanner(
       title: 'يسرنا استقبالكم في عياداتنا ومختبراتنا',
       subtitle: 'تواصل مباشر مع الطاقم الطبي للاستشارات والحجز المباشر للحالات الحرجة',
       backgroundImage: 'assets/images/Article7.png',
-      contacts: [
-        _CtaContactItem(label: 'العيادة البيطرية الرئيسية', value: '+966 056021750', icon: Icons.phone),
-        _CtaContactItem(label: 'فرع سامح الجنوب', value: '+966 094292070', icon: Icons.phone),
-        _CtaContactItem(label: 'الدعم الطبي الطوارئ', value: '+966 0560217508', icon: Icons.phone),
-        _CtaContactItem(label: 'فرع أبو آريز', value: '+966 056451847', icon: Icons.phone),
-      ],
+      contacts: buildCtaContacts(),
     );
   }
 }
@@ -1015,130 +1131,4 @@ class _BranchData {
     required this.phone,
     required this.address,
   });
-}
-
-class _CtaContactItem {
-  final String label;
-  final String value;
-  final IconData icon;
-  const _CtaContactItem({required this.label, required this.value, required this.icon});
-}
-
-class _CtaContactCard extends StatelessWidget {
-  final _CtaContactItem item;
-  const _CtaContactCard({required this.item});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white24),
-      ),
-      child: Column(
-        children: [
-          Icon(item.icon, color: Colors.white, size: 22),
-          const SizedBox(height: 6),
-          Text(
-            item.label,
-            style: const TextStyle(
-              fontFamily: 'TajawalR',
-              fontSize: 12,
-              color: Colors.white70,
-            ),
-          ),
-          Text(
-            item.value,
-            style: const TextStyle(
-              fontFamily: 'TajawalM',
-              fontSize: 14,
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class CtaBanner extends StatelessWidget {
-  final String title;
-  final String? subtitle;
-  final String backgroundImage;
-  final List<_CtaContactItem> contacts;
-
-  const CtaBanner({
-    super.key,
-    required this.title,
-    this.subtitle,
-    required this.backgroundImage,
-    required this.contacts,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: AssetImage(backgroundImage),
-          fit: BoxFit.cover,
-          colorFilter: ColorFilter.mode(
-            AppColors.primary.withValues(alpha: 0.75),
-            BlendMode.multiply,
-          ),
-        ),
-      ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 56, horizontal: 32),
-        child: Column(
-          children: [
-            AnimatedSection(
-              child: Column(
-                children: [
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontFamily: 'TajawalM',
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      subtitle!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontFamily: 'TajawalR',
-                        fontSize: 14,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 32),
-            Wrap(
-              spacing: 24,
-              runSpacing: 16,
-              alignment: WrapAlignment.center,
-              children: contacts.asMap().entries.map((entry) {
-                return AnimatedSection(
-                  delay: Duration(milliseconds: 100 * entry.key),
-                  child: _CtaContactCard(item: entry.value),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

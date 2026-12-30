@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../compnanet/app_colors.dart';
 
 // ─── Breadcrumb ────────────────────────────────────────────────────────────
@@ -26,7 +27,12 @@ class ErpBreadcrumb extends StatelessWidget {
         ));
       }
     }
-    return Row(mainAxisSize: MainAxisSize.min, children: children);
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 4,
+      runSpacing: 4,
+      children: children,
+    );
   }
 }
 
@@ -121,8 +127,8 @@ class ErpScreenHeader extends StatelessWidget {
         }
 
         return Row(children: [
-          breadcrumb,
-          const Spacer(),
+          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: breadcrumb)),
+          const SizedBox(width: 10),
           search,
           const SizedBox(width: 10),
           addBtn,
@@ -185,10 +191,11 @@ class _ErpItemCardState extends State<ErpItemCard> {
           children: [
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   RichText(
-                    maxLines: 2,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     text: TextSpan(children: [
                       TextSpan(
@@ -211,56 +218,73 @@ class _ErpItemCardState extends State<ErpItemCard> {
                       ),
                     ]),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 5),
                   // Species badge
-                  Row(children: [
-                    const Text('نوع الحيوان : ',
-                        style: TextStyle(
-                            fontFamily: 'TajawalR',
-                            fontSize: 10.5,
-                            color: AppColors.textGray)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE2F0D9),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(widget.species,
-                          style: const TextStyle(
-                            fontFamily: 'TajawalM',
-                            fontSize: 10,
-                            color: Color(0xFF385723),
-                            fontWeight: FontWeight.bold,
-                          )),
-                    ),
-                  ]),
-                  const SizedBox(height: 4),
-                  // Price badge
-                  Row(children: [
-                    Text('${widget.priceLabel} : ',
-                        style: const TextStyle(
-                            fontFamily: 'TajawalR',
-                            fontSize: 10.5,
-                            color: AppColors.textGray)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0F4FF),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.attach_money,
-                            size: 10, color: AppColors.primary),
-                        Text('${widget.price}',
+                  Row(
+                    children: [
+                      const Text('النوع : ',
+                          style: TextStyle(
+                              fontFamily: 'TajawalR',
+                              fontSize: 10.5,
+                              color: AppColors.textGray)),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE2F0D9),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            widget.species,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontFamily: 'TajawalM',
                               fontSize: 10,
-                              color: AppColors.primary,
+                              color: Color(0xFF385723),
                               fontWeight: FontWeight.bold,
-                            )),
-                      ]),
-                    ),
-                  ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  // Price badge
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${widget.priceLabel} : ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontFamily: 'TajawalR',
+                              fontSize: 10.5,
+                              color: AppColors.textGray),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0F4FF),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.attach_money,
+                              size: 10, color: AppColors.primary),
+                          Text('${widget.price}',
+                              style: const TextStyle(
+                                fontFamily: 'TajawalM',
+                                fontSize: 10,
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.bold,
+                              )),
+                        ]),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -315,9 +339,11 @@ class ErpPaginationBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 14),
       color: Colors.white,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
           TextButton(
             onPressed:
                 currentPage < totalPages ? () => onPageChanged(currentPage + 1) : null,
@@ -374,6 +400,7 @@ class ErpPaginationBar extends StatelessWidget {
                 )),
           ),
         ],
+        ),
       ),
     );
   }
@@ -385,6 +412,9 @@ class ErpDialogField extends StatelessWidget {
   final String hint;
   final TextInputType keyboardType;
   final IconData? prefixIcon;
+  final TextDirection? textDirection;
+  final List<TextInputFormatter>? inputFormatters;
+  final String? Function(String?)? validator;
 
   const ErpDialogField({
     super.key,
@@ -392,10 +422,20 @@ class ErpDialogField extends StatelessWidget {
     required this.hint,
     this.keyboardType = TextInputType.text,
     this.prefixIcon,
+    this.textDirection,
+    this.inputFormatters,
+    this.validator,
   });
 
   @override
   Widget build(BuildContext context) {
+    final effectiveDir = textDirection ??
+        (keyboardType == TextInputType.number ||
+                keyboardType == const TextInputType.numberWithOptions(decimal: true) ||
+                keyboardType == TextInputType.phone ||
+                keyboardType == TextInputType.emailAddress
+            ? TextDirection.ltr
+            : TextDirection.rtl);
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFF4F6F8),
@@ -403,10 +443,12 @@ class ErpDialogField extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE0E0E0)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: TextField(
+      child: TextFormField(
         controller: controller,
-        textDirection: TextDirection.rtl,
+        textDirection: effectiveDir,
         keyboardType: keyboardType,
+        inputFormatters: inputFormatters,
+        validator: validator,
         style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13),
         decoration: InputDecoration(
           hintText: hint,
@@ -437,6 +479,8 @@ class ErpSpeciesDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final deduped = speciesList.toSet().toList();
+    final safeValue = deduped.contains(selectedSpecies) ? selectedSpecies : null;
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFF4F6F8),
@@ -446,7 +490,7 @@ class ErpSpeciesDropdown extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: selectedSpecies,
+          value: safeValue,
           isExpanded: true,
           hint: const Text('فصيلة الحيوان',
               style: TextStyle(
@@ -457,7 +501,7 @@ class ErpSpeciesDropdown extends StatelessWidget {
           style: const TextStyle(
               fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textDark),
           dropdownColor: Colors.white,
-          items: speciesList
+          items: deduped
               .map((s) => DropdownMenuItem<String>(value: s, child: Text(s)))
               .toList(),
           onChanged: onChanged,
@@ -551,4 +595,70 @@ class ErpDeleteDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+// ─── Lifecycle-Safe Dialog Controller Scope ───────────────────────────────
+/// Owns dialog [ChangeNotifier] controllers (e.g., [TextEditingController]) and
+/// disposes them only when this widget unmounts after the dialog exit transition
+/// finishes, avoiding "used after being disposed" errors on [Navigator.pop].
+class ErpManagedControllers extends StatefulWidget {
+  final List<ChangeNotifier> controllers;
+  final Widget child;
+
+  const ErpManagedControllers({
+    super.key,
+    required this.controllers,
+    required this.child,
+  });
+
+  @override
+  State<ErpManagedControllers> createState() => _ErpManagedControllersState();
+}
+
+class _ErpManagedControllersState extends State<ErpManagedControllers> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Normalizes Arabic-Indic digits (`٠-٩` / `۰-۹`) and separators to ASCII so
+/// numeric inputs parse consistently across Arabic/English keyboards.
+String normalizeAsciiDigits(String raw) {
+  const map = <String, String>{
+    '٠': '0',
+    '١': '1',
+    '٢': '2',
+    '٣': '3',
+    '٤': '4',
+    '٥': '5',
+    '٦': '6',
+    '٧': '7',
+    '٨': '8',
+    '٩': '9',
+    '۰': '0',
+    '۱': '1',
+    '۲': '2',
+    '۳': '3',
+    '۴': '4',
+    '۵': '5',
+    '۶': '6',
+    '۷': '7',
+    '۸': '8',
+    '۹': '9',
+    '٫': '.',
+    '،': '',
+    ',': '',
+  };
+  final buf = StringBuffer();
+  for (final ch in raw.trim().split('')) {
+    buf.write(map[ch] ?? ch);
+  }
+  return buf.toString();
 }

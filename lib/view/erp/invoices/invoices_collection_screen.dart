@@ -1,13 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../compnanet/invoice_journey_tracker.dart';
+import '../../../prov/accounting_provider.dart';
+import '../../../prov/auth_provider.dart';
+import '../../../prov/financial_provider.dart';
+import '../../../prov/lab_provider.dart';
 import '../../../prov/veterinary_provider.dart';
+import '../../../services/invoice_settlement_service.dart';
 import 'tax_invoice_receipt_dialog.dart';
 import 'invoice_payment_dialog.dart';
 import 'create_direct_invoice_dialog.dart';
 
 class InvoicesCollectionScreen extends StatefulWidget {
-  const InvoicesCollectionScreen({super.key});
+  final void Function(
+    String route, {
+    Map<String, dynamic>? visitData,
+    Map<String, dynamic>? pharmacyOrder,
+  })? onNavigateToModule;
+
+  const InvoicesCollectionScreen({super.key, this.onNavigateToModule});
 
   @override
   State<InvoicesCollectionScreen> createState() => _InvoicesCollectionScreenState();
@@ -15,8 +27,16 @@ class InvoicesCollectionScreen extends StatefulWidget {
 
 class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
   String _searchQuery = '';
+  final TextEditingController _searchController = TextEditingController();
   String _statusFilter = 'all'; // 'all', 'غير مدفوعة', 'مدفوعة جزئياً', 'مدفوعة', 'ملغاة'
   String _methodFilter = 'all'; // 'all', 'كاش', 'مدى / شبكة', 'تحويل بنكي', 'آجل'
+  String _workflowFilter = 'ready'; // 'ready' | 'in_progress' | 'all'
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   void _openPaymentDialog(BuildContext context, Map<String, dynamic> invoice) {
     showDialog(
@@ -29,7 +49,10 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
   void _openTaxReceiptDialog(BuildContext context, Map<String, dynamic> invoice) {
     showDialog(
       context: context,
-      builder: (ctx) => TaxInvoiceReceiptDialog(invoice: invoice),
+      builder: (ctx) => TaxInvoiceReceiptDialog(
+        invoice: invoice,
+        onNavigateToModule: widget.onNavigateToModule,
+      ),
     );
   }
 
@@ -47,7 +70,7 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: const Text('إلغاء الفاتورة', style: TextStyle(fontFamily: 'TajawalM', fontSize: 16)),
-        content: Text('هل أنت أصل من إلغاء الفاتورة رقم $invoiceId؟ لا يمكن التراجع عن هذه الخطوة.', style: const TextStyle(fontFamily: 'TajawalR')),
+        content: Text('هل أنت متأكد من إلغاء الفاتورة رقم $invoiceId؟ لا يمكن التراجع عن هذه الخطوة.', style: const TextStyle(fontFamily: 'TajawalR')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -55,13 +78,28 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
           ),
           ElevatedButton(
             onPressed: () {
-              Provider.of<VeterinaryProvider>(context, listen: false).cancelInvoice(invoiceId);
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                InvoiceSettlementService(
+                  auth: context.read<AuthProvider>(),
+                  veterinary: context.read<VeterinaryProvider>(),
+                  accounting: context.read<AccountingProvider>(),
+                  financial: context.read<FinancialProvider>(),
+                  lab: context.read<LabProvider>(),
+                ).cancel(invoiceId);
+              } on Exception catch (error) {
+                messenger.showSnackBar(SnackBar(
+                  content: Text(error.toString().replaceFirst('Exception: ', '')),
+                  backgroundColor: Colors.red,
+                ));
+                return;
+              }
               Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('تم إلغاء الفاتورة $invoiceId'), backgroundColor: Colors.red),
-              );
+              messenger.showSnackBar(SnackBar(
+                content: Text('تم إلغاء الفاتورة $invoiceId وتسوية التحصيل والقيود المرتبطة'),
+                backgroundColor: Colors.green,
+              ));
             },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             child: const Text('إلغاء الفاتورة', style: TextStyle(fontFamily: 'TajawalM')),
           ),
         ],
@@ -81,6 +119,16 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
     final partialCount = vetProv.partialInvoicesCount;
     final totalVatToday = vetProv.totalVatCollectedToday;
 
+    bool isReadyInvoice(Map<String, dynamic> inv) {
+      final sub = (inv['subtotal'] as num?)?.toDouble() ?? 0.0;
+      final total = (inv['grandTotal'] as num?)?.toDouble() ?? 0.0;
+      final completed = (inv['completedActions'] as List?) ?? const [];
+      return sub > 0 || total > 0 || completed.isNotEmpty;
+    }
+
+    final int readyCount = invoices.where(isReadyInvoice).length;
+    final int inProgressCount = invoices.length - readyCount;
+
     // Filter Logic
     final filteredInvoices = invoices.where((inv) {
       final q = _searchQuery.trim().toLowerCase();
@@ -90,11 +138,16 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
       final animal = (inv['animalName'] ?? '').toString().toLowerCase();
 
       final matchesQuery = q.isEmpty || id.contains(q) || client.contains(q) || phone.contains(q) || animal.contains(q);
-
-      final matchesStatus = _statusFilter == 'all' || inv['paymentStatus'] == _statusFilter;
+      final ready = isReadyInvoice(inv);
+      final matchesWorkflow = _workflowFilter == 'all' ||
+          (_workflowFilter == 'ready' && ready) ||
+          (_workflowFilter == 'in_progress' && !ready);
+      final matchesStatus = _statusFilter == 'all' ||
+          inv['paymentStatus'] == _statusFilter ||
+          (_statusFilter == 'غير مدفوعة' && inv['paymentStatus'] == 'آجل / سداد لاحق');
       final matchesMethod = _methodFilter == 'all' || inv['paymentMethod'] == _methodFilter;
 
-      return matchesQuery && matchesStatus && matchesMethod;
+      return matchesQuery && matchesWorkflow && matchesStatus && matchesMethod;
     }).toList();
 
     return Scaffold(
@@ -106,8 +159,11 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Page Header Bar
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 12,
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,24 +202,34 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
+
+            DepartmentPendingAlertsSummary(
+              stageKey: 'reception',
+              stageLabel: 'الاستقبال والفواتير',
+              onNavigate: widget.onNavigateToModule == null
+                  ? null
+                  : (route) => widget.onNavigateToModule!(route),
+            ),
 
             // Financial KPI Cards Row
             LayoutBuilder(
               builder: (context, constraints) {
                 final bool isNarrow = constraints.maxWidth < 850;
-                return GridView.count(
-                  crossAxisCount: isNarrow ? 2 : 4,
+                return GridView(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  crossAxisSpacing: 14,
-                  mainAxisSpacing: 14,
-                  childAspectRatio: isNarrow ? 1.8 : 2.1,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: isNarrow ? 2 : 4,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: isNarrow ? 152 : 122,
+                  ),
                   children: [
                     _buildKpiCard(
                       title: 'إجمالي تحصيل اليوم',
                       value: '${totalCollectedToday.toStringAsFixed(2)} ر.س',
-                      subtitle: 'المبالغ المحصلة الفتعلية',
+                      subtitle: 'المبالغ المحصلة الفعلية',
                       icon: Icons.payments_rounded,
                       color: const Color(0xFF2E7D32),
                     ),
@@ -184,7 +250,7 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                     _buildKpiCard(
                       title: 'ضريبة القيمة المضافة 15%',
                       value: '${totalVatToday.toStringAsFixed(2)} ر.س',
-                      subtitle: 'ضريبة المحصلة لليوم',
+                      subtitle: 'الضريبة المحصلة لليوم',
                       icon: Icons.percent_rounded,
                       color: const Color(0xFF0288D1),
                     ),
@@ -216,11 +282,21 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                       // Search Field
                       Expanded(
                         child: TextField(
+                          controller: _searchController,
                           onChanged: (val) => setState(() => _searchQuery = val),
                           decoration: InputDecoration(
                             hintText: 'بحث برقم الفاتورة، اسم العميل، رقم الجوال، اسم الحيوان...',
                             hintStyle: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
                             prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textGray),
+                            suffixIcon: _searchQuery.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.clear, size: 18),
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                  ),
                             filled: true,
                             fillColor: const Color(0xFFF9FAFB),
                             border: OutlineInputBorder(
@@ -263,13 +339,29 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                   ),
                   const SizedBox(height: 12),
 
+                  // Workflow Stage Filter (Ready/Completed vs Open Pre-Service)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    child: Row(
+                      children: [
+                        const Text('حالة التنفيذ: ', style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textGray)),
+                        const SizedBox(width: 6),
+                        _buildWorkflowChip('الفواتير المنتهية / الجاهزة ($readyCount)', 'ready'),
+                        _buildWorkflowChip('طلبات قيد الخدمة ($inProgressCount)', 'in_progress'),
+                        _buildWorkflowChip('جميع الملفات (${invoices.length})', 'all'),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
                   // Status Chips
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     physics: const BouncingScrollPhysics(),
                     child: Row(
                       children: [
-                        const Text('حالة الفاتورة: ', style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textGray)),
+                        const Text('حالة السداد: ', style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textGray)),
                         const SizedBox(width: 6),
                         _buildFilterChip('الكل (${invoices.length})', 'all'),
                         _buildFilterChip('غير مدفوعة ($unpaidCount)', 'غير مدفوعة'),
@@ -361,6 +453,8 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                 Text(
                   title,
                   style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11.5, color: AppColors.textGray),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -378,6 +472,27 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildWorkflowChip(String label, String value) {
+    final bool isSelected = _workflowFilter == value;
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: ChoiceChip(
+        label: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'TajawalM',
+            fontSize: 11.5,
+            color: isSelected ? Colors.white : AppColors.textDark,
+          ),
+        ),
+        selected: isSelected,
+        selectedColor: const Color(0xFF0F6224),
+        backgroundColor: Colors.grey.shade100,
+        onSelected: (_) => setState(() => _workflowFilter = value),
       ),
     );
   }
@@ -414,11 +529,59 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
     final String animalName = inv['animalName'] ?? '';
     final String species = inv['species'] ?? '';
     final String serviceType = inv['serviceType'] ?? 'خدمة بيطرية';
+    final int headCount = ((inv['headCount'] as num?) ?? 1).toInt();
+    final String animalScope = (inv['animalScope'] ?? (headCount > 1 ? 'herd' : 'single')).toString();
+    final String scopeLabel = (inv['scopeLabel'] ??
+            (animalScope == 'all'
+                ? 'جميع حيوانات العميل ($headCount رأس)'
+                : (animalScope == 'herd' || headCount > 1 ? 'قطيع ($headCount رأس)' : '')))
+        .toString();
     final double grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0.0;
     final double paidAmount = (inv['paidAmount'] as num?)?.toDouble() ?? 0.0;
     final double remainingAmount = (inv['remainingAmount'] as num?)?.toDouble() ?? 0.0;
     final String status = inv['paymentStatus'] ?? 'غير مدفوعة';
     final String method = inv['paymentMethod'] ?? 'غير محدد';
+    final List<String> completedActions = List<String>.from(inv['completedActions'] as List? ?? const []);
+    final bool isDeferred = inv['deferredPaymentAllowed'] == true;
+    final String? paymentDueDate = inv['paymentDueDate']?.toString();
+
+    Widget buildCompletedActionsStrip() {
+      if (completedActions.isEmpty && !isDeferred) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ...completedActions.map((act) => Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.green.shade300),
+                  ),
+                  child: Text(
+                    '✓ $act',
+                    style: const TextStyle(fontFamily: 'TajawalB', fontSize: 10, color: Color(0xFF166534)),
+                  ),
+                )),
+            if (isDeferred)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDBEAFE),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue.shade300),
+                ),
+                child: Text(
+                  'دفع في أيام أخرى${paymentDueDate != null && paymentDueDate.isNotEmpty ? " ($paymentDueDate)" : ""}',
+                  style: const TextStyle(fontFamily: 'TajawalB', fontSize: 10, color: Color(0xFF1E3A8A)),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     Color statusBgColor;
     Color statusFgColor;
@@ -458,20 +621,64 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('#$invoiceId', style: const TextStyle(fontFamily: 'TajawalM', fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.primary)),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(12)),
-                      child: Text(status, style: TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: statusFgColor, fontWeight: FontWeight.bold)),
+                    Expanded(
+                      child: Text(
+                        '#$invoiceId',
+                        style: const TextStyle(fontFamily: 'TajawalM', fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(color: statusBgColor, borderRadius: BorderRadius.circular(12)),
+                        child: Text(status, style: TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: statusFgColor, fontWeight: FontWeight.bold)),
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text('العميل: $clientName ($phone)', style: const TextStyle(fontFamily: 'TajawalM', fontSize: 13)),
                 Text('الحيوان: $animalName ($species) | الخدمة: $serviceType', style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray)),
+                if (scopeLabel.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.amber.shade300),
+                    ),
+                    child: Text(
+                      scopeLabel,
+                      style: TextStyle(fontFamily: 'TajawalB', fontSize: 10.5, color: Colors.brown.shade800),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                InvoicePipelineChips(
+                  invoice: inv,
+                  onTap: () => showInvoiceJourneyDialog(
+                    context,
+                    invoice: inv,
+                    onNavigate: widget.onNavigateToModule,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ServicePendingAlertsBanner(
+                  invoice: inv,
+                  compact: true,
+                  highlightStageKey: 'reception',
+                ),
+                buildCompletedActionsStrip(),
                 const Divider(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 10,
+                  runSpacing: 4,
                   children: [
                     Text('الإجمالي: ${grandTotal.toStringAsFixed(2)} ر.س', style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12)),
                     Text('المدفوع: ${paidAmount.toStringAsFixed(2)} ر.س', style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: Colors.green)),
@@ -479,26 +686,40 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     if (status != 'مدفوعة' && status != 'ملغاة')
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: () => _openPaymentDialog(context, inv),
-                          icon: const Icon(Icons.point_of_sale, size: 16),
-                          label: const Text('تحصيل', style: TextStyle(fontFamily: 'TajawalM')),
-                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                        ),
+                      ElevatedButton.icon(
+                        onPressed: () => _openPaymentDialog(context, inv),
+                        icon: const Icon(Icons.point_of_sale, size: 16),
+                        label: const Text('تحصيل', style: TextStyle(fontFamily: 'TajawalM')),
+                        style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
                       ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _openTaxReceiptDialog(context, inv),
-                        icon: const Icon(Icons.receipt, size: 16),
-                        label: const Text('الفاتورة', style: TextStyle(fontFamily: 'TajawalM')),
-                        style: OutlinedButton.styleFrom(foregroundColor: AppColors.primary),
-                      ),
+                    OutlinedButton.icon(
+                      onPressed: () => _openTaxReceiptDialog(context, inv),
+                      icon: const Icon(Icons.receipt, size: 16),
+                      label: const Text('الفاتورة', style: TextStyle(fontFamily: 'TajawalM')),
+                      style: OutlinedButton.styleFrom(foregroundColor: AppColors.primary),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: () => showInvoiceJourneyDialog(
+                        context,
+                        invoice: inv,
+                        onNavigate: widget.onNavigateToModule,
+                      ),
+                      icon: const Icon(Icons.route_outlined, size: 16),
+                      label: const Text('تتبع المسار', style: TextStyle(fontFamily: 'TajawalM')),
+                      style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF1E3A8A)),
+                    ),
+                    if (status != 'ملغاة')
+                      OutlinedButton.icon(
+                        onPressed: () => _confirmCancelInvoice(context, invoiceId),
+                        icon: const Icon(Icons.cancel_outlined, size: 16),
+                        label: const Text('إلغاء', style: TextStyle(fontFamily: 'TajawalM')),
+                        style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+                      ),
                   ],
                 ),
               ],
@@ -541,6 +762,37 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                       'الحيوان: $animalName ($species) | الخدمة: $serviceType',
                       style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
                     ),
+                    if (scopeLabel.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.amber.shade300),
+                        ),
+                        child: Text(
+                          scopeLabel,
+                          style: TextStyle(fontFamily: 'TajawalB', fontSize: 10, color: Colors.brown.shade800),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    InvoicePipelineChips(
+                      invoice: inv,
+                      onTap: () => showInvoiceJourneyDialog(
+                        context,
+                        invoice: inv,
+                        onNavigate: widget.onNavigateToModule,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    ServicePendingAlertsBanner(
+                      invoice: inv,
+                      compact: true,
+                      highlightStageKey: 'reception',
+                    ),
+                    buildCompletedActionsStrip(),
                   ],
                 ),
               ),
@@ -578,9 +830,12 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
               const SizedBox(width: 16),
 
               // Actions
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (status != 'مدفوعة' && status != 'ملغاة') ...[
+                  if (status != 'مدفوعة' && status != 'ملغاة')
                     ElevatedButton.icon(
                       onPressed: () => _openPaymentDialog(context, inv),
                       icon: const Icon(Icons.point_of_sale, size: 16),
@@ -593,8 +848,19 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                  ],
+                  IconButton(
+                    tooltip: 'تتبع مسار الفاتورة بالأقسام',
+                    onPressed: () => showInvoiceJourneyDialog(
+                      context,
+                      invoice: inv,
+                      onNavigate: widget.onNavigateToModule,
+                    ),
+                    icon: const Icon(Icons.route_outlined, color: Color(0xFF1E3A8A), size: 20),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFFDBEAFE),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'عرض الفاتورة الضريبية',
                     onPressed: () => _openTaxReceiptDialog(context, inv),
@@ -604,14 +870,12 @@ class _InvoicesCollectionScreenState extends State<InvoicesCollectionScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                   ),
-                  if (status != 'ملغاة') ...[
-                    const SizedBox(width: 4),
+                  if (status != 'ملغاة')
                     IconButton(
                       tooltip: 'إلغاء الفاتورة',
                       onPressed: () => _confirmCancelInvoice(context, invoiceId),
                       icon: const Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
                     ),
-                  ],
                 ],
               ),
             ],

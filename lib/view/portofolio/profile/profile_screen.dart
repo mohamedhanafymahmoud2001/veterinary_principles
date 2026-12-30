@@ -1,10 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
 import '../../../compnanet/app_navbar.dart';
 import '../../../compnanet/app_footer.dart';
 import '../../../compnanet/animated_section.dart';
+import '../../../models/lab_models.dart';
 import '../../../prov/auth_provider.dart';
+import '../../../prov/lab_provider.dart';
+import '../../../prov/veterinary_provider.dart';
+import '../../../services/lab_export_service.dart';
+import '../../erp/erp_shared_widgets.dart' show normalizeAsciiDigits;
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -12,21 +18,20 @@ class ProfileScreen extends StatefulWidget {
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
+
 class _ProfileScreenState extends State<ProfileScreen>
     with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   late AnimationController _headerController;
   late Animation<double> _headerFade;
   late Animation<Offset> _headerSlide;
-  // Mock user data
-  final String _userName = 'محمد أحمد';
-  final String _userEmail = 'mohammed@example.com';
-  final String _userPhone = '0512345678';
-  final String _userType = 'مالك حيوانات أليفة';
+  Timer? _headerTimer;
+
   final String _joinDate = 'يونيو 2024';
 
   bool _isEditingPersonal = false;
   bool _isEditingPassword = false;
+  int _portalTabIndex = 0; // 0: حجوزاتي، 1: فواتيري، 2: نتائج المختبر، 3: حيواناتي
 
   late TextEditingController _nameController;
   late TextEditingController _emailController;
@@ -41,10 +46,10 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void initState() {
     super.initState();
-
-    _nameController = TextEditingController(text: _userName);
-    _emailController = TextEditingController(text: _userEmail);
-    _phoneController = TextEditingController(text: _userPhone);
+    final auth = context.read<AuthProvider>();
+    _nameController = TextEditingController(text: auth.currentUserName);
+    _emailController = TextEditingController(text: auth.currentUserEmail);
+    _phoneController = TextEditingController(text: auth.currentUserPhone);
     _oldPasswordController = TextEditingController();
     _newPasswordController = TextEditingController();
     _confirmPasswordController = TextEditingController();
@@ -65,13 +70,14 @@ class _ProfileScreenState extends State<ProfileScreen>
       curve: Curves.easeOut,
     ));
 
-    Future.delayed(const Duration(milliseconds: 100), () {
+    _headerTimer = Timer(const Duration(milliseconds: 100), () {
       if (mounted) _headerController.forward();
     });
   }
 
   @override
   void dispose() {
+    _headerTimer?.cancel();
     _scrollController.dispose();
     _headerController.dispose();
     _nameController.dispose();
@@ -83,8 +89,16 @@ class _ProfileScreenState extends State<ProfileScreen>
     super.dispose();
   }
 
-  void _savePersonalInfo() {
-    if (_personalFormKey.currentState!.validate()) {
+  Future<void> _savePersonalInfo() async {
+    if (!_personalFormKey.currentState!.validate()) return;
+    final authProvider = context.read<AuthProvider>();
+    final ok = await authProvider.updateProfile(
+      name: _nameController.text.trim(),
+      phone: _phoneController.text.trim(),
+      email: _emailController.text.trim(),
+    );
+    if (!mounted) return;
+    if (ok) {
       setState(() => _isEditingPersonal = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -96,11 +110,30 @@ class _ProfileScreenState extends State<ProfileScreen>
           backgroundColor: AppColors.primary,
         ),
       );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            authProvider.lastError ?? 'تعذر تحديث المعلومات الشخصية',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+          ),
+          backgroundColor: AppColors.red,
+        ),
+      );
     }
   }
 
-  void _savePassword() {
-    if (_passwordFormKey.currentState!.validate()) {
+  Future<void> _savePassword() async {
+    if (!_passwordFormKey.currentState!.validate()) return;
+    final authProvider = context.read<AuthProvider>();
+    final ok = await authProvider.changePassword(
+      currentPassword: _oldPasswordController.text,
+      newPassword: _newPasswordController.text,
+      confirmPassword: _confirmPasswordController.text,
+    );
+    if (!mounted) return;
+    if (ok) {
       setState(() {
         _isEditingPassword = false;
         _oldPasswordController.clear();
@@ -117,32 +150,40 @@ class _ProfileScreenState extends State<ProfileScreen>
           backgroundColor: AppColors.primary,
         ),
       );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            authProvider.lastError ?? 'تعذر تغيير كلمة المرور',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+          ),
+          backgroundColor: AppColors.red,
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: const Color(0xFFF8F8F8),
-        body: Column(
-          children: [
-            const AppNavbar(currentIndex: -1),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    _buildPageHeader(),
-                    _buildProfileContent(),
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F8F8),
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: -1),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  _buildPageHeader(),
+                  _buildProfileContent(),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -182,43 +223,65 @@ class _ProfileScreenState extends State<ProfileScreen>
                       color: Colors.white,
                     ),
                   ),
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.3),
-                          width: 1),
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt_outlined,
-                      size: 14,
-                      color: AppColors.primary,
+                  InkWell(
+                    onTap: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'تم تفعيل الصورة الرمزية الافتراضية للحساب',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+                          ),
+                          backgroundColor: AppColors.primary,
+                        ),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.3),
+                            width: 1),
+                      ),
+                      child: const Icon(
+                        Icons.camera_alt_outlined,
+                        size: 14,
+                        color: AppColors.primary,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              Text(
-                _userName,
-                style: const TextStyle(
-                  fontFamily: 'TajawalM',
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _userType,
-                style: TextStyle(
-                  fontFamily: 'TajawalR',
-                  fontSize: 13,
-                  color: Colors.white.withValues(alpha: 0.75),
-                ),
-              ),
+              Builder(builder: (context) {
+                final auth = context.watch<AuthProvider>();
+                return Column(
+                  children: [
+                    Text(
+                      auth.currentUserName,
+                      style: const TextStyle(
+                        fontFamily: 'TajawalM',
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${auth.currentUserRole} — ${auth.currentUserBranch}',
+                      style: TextStyle(
+                        fontFamily: 'TajawalR',
+                        fontSize: 13,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                );
+              }),
               const SizedBox(height: 4),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -294,25 +357,56 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildStatsRow() {
+    final vetProv = context.watch<VeterinaryProvider>();
+    final auth = context.watch<AuthProvider>();
+    final userName = auth.currentUserName.trim();
+    final userPhone = auth.currentUserPhone.trim();
+    bool matchesUser(String name, String phone) =>
+        (userName.isNotEmpty && name.trim() == userName) ||
+        (userPhone.isNotEmpty && phone.trim() == userPhone);
+    final matchedReservations = vetProv.reservationsVisitsList
+        .where((r) => matchesUser(
+              (r['customerName'] ?? r['client'] ?? r['clientName'] ?? '').toString(),
+              (r['phone'] ?? '').toString(),
+            ))
+        .toList();
+    final matchedInvoices = vetProv.invoicesList
+        .where((inv) => matchesUser(
+              (inv['clientName'] ?? inv['client'] ?? '').toString(),
+              (inv['phone'] ?? '').toString(),
+            ))
+        .toList();
+    final matchedClient = vetProv.clientsList.cast<Map<String, dynamic>?>().firstWhere(
+          (c) => c != null && matchesUser((c['name'] ?? '').toString(), (c['phone'] ?? '').toString()),
+          orElse: () => null,
+        );
+    final int animalsCount = matchedClient != null
+        ? ((matchedClient['animals'] as List?) ?? const [])
+            .whereType<Map>()
+            .fold<int>(0, (s, a) => s + ((a['headCount'] as num?)?.toInt() ?? 1).clamp(1, 100000))
+        : 0;
+    final int resCount = matchedReservations.length;
+    final int invCount = matchedInvoices.length;
+
     return AnimatedSection(
       child: Row(
         children: [
           _buildStatCard(
             icon: Icons.calendar_month_outlined,
             label: 'المواعيد',
-            value: '12',
+            value: '$resCount',
           ),
           const SizedBox(width: 12),
           _buildStatCard(
             icon: Icons.pets_outlined,
             label: 'الحيوانات',
-            value: '3',
+            value: '$animalsCount',
           ),
           const SizedBox(width: 12),
           _buildStatCard(
             icon: Icons.receipt_long_outlined,
             label: 'الفواتير',
-            value: '8',
+            value: '$invCount',
           ),
         ],
       ),
@@ -412,8 +506,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ? Row(
                         children: [
                           TextButton(
-                            onPressed: () =>
-                                setState(() => _isEditingPersonal = false),
+                            onPressed: () {
+                              final auth = context.read<AuthProvider>();
+                              auth.clearError();
+                              _nameController.text = auth.currentUserName;
+                              _emailController.text = auth.currentUserEmail;
+                              _phoneController.text = auth.currentUserPhone;
+                              setState(() => _isEditingPersonal = false);
+                            },
                             child: const Text(
                               'إلغاء',
                               style: TextStyle(
@@ -494,59 +594,67 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               )
             else
-              Column(
-                children: [
-                  _buildInfoRow(
-                      icon: Icons.person_outline,
-                      label: 'الاسم',
-                      value: _nameController.text),
-                  const SizedBox(height: 14),
-                  _buildInfoRow(
-                      icon: Icons.mail_outline_rounded,
-                      label: 'الإيميل',
-                      value: _emailController.text),
-                  const SizedBox(height: 14),
-                  _buildInfoRow(
-                      icon: Icons.phone_outlined,
-                      label: 'الجوال',
-                      value: _phoneController.text),
-                  const SizedBox(height: 14),
-                  _buildInfoRow(
-                      icon: Icons.badge_outlined,
-                      label: 'نوع الحساب',
-                      value: _userType),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Provider.of<AuthProvider>(context, listen: false).logout();
-                            Navigator.of(context).pushReplacementNamed('/home');
-                          },
-                          icon: const Icon(Icons.logout, color: Colors.red, size: 18),
-                          label: const Text(
-                            'تسجيل الخروج',
-                            style: TextStyle(
-                              fontFamily: 'TajawalM',
-                              fontSize: 14,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold,
+              Builder(builder: (context) {
+                final auth = context.watch<AuthProvider>();
+                return Column(
+                  children: [
+                    _buildInfoRow(
+                        icon: Icons.person_outline,
+                        label: 'الاسم',
+                        value: auth.currentUserName),
+                    const SizedBox(height: 14),
+                    _buildInfoRow(
+                        icon: Icons.mail_outline_rounded,
+                        label: 'الإيميل',
+                        value: auth.currentUserEmail),
+                    const SizedBox(height: 14),
+                    _buildInfoRow(
+                        icon: Icons.phone_outlined,
+                        label: 'الجوال',
+                        value: auth.currentUserPhone),
+                    const SizedBox(height: 14),
+                    _buildInfoRow(
+                        icon: Icons.badge_outlined,
+                        label: 'نوع الحساب',
+                        value: auth.currentUserRole),
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              Provider.of<AuthProvider>(context, listen: false)
+                                  .logout();
+                              Navigator.of(context).pushNamedAndRemoveUntil(
+                                '/home',
+                                (route) => false,
+                              );
+                            },
+                            icon: const Icon(Icons.logout,
+                                color: Colors.red, size: 18),
+                            label: const Text(
+                              'تسجيل الخروج',
+                              style: TextStyle(
+                                fontFamily: 'TajawalM',
+                                fontSize: 14,
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.red, width: 1.5),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: Colors.red, width: 1.5),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                      ],
+                    ),
+                  ],
+                );
+              }),
           ],
         ),
       ),
@@ -592,6 +700,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         children: [
                           TextButton(
                             onPressed: () {
+                              authProvider.clearError();
                               setState(() {
                                 _isEditingPassword = false;
                                 _oldPasswordController.clear();
@@ -697,29 +806,86 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildAppointmentsCard() {
-    final appointments = [
-      _AppointmentData(
-        title: 'فحص دوري - ريان',
-        date: '١٥ يوليو ٢٠٢٤',
-        status: 'قادم',
-        statusColor: const Color(0xFF27AE60),
-        icon: Icons.medical_services_outlined,
-      ),
-      _AppointmentData(
-        title: 'تحليل دم - لولو',
-        date: '٢ يوليو ٢٠٢٤',
-        status: 'منتهي',
-        statusColor: AppColors.textGray,
-        icon: Icons.biotech_outlined,
-      ),
-      _AppointmentData(
-        title: 'تطعيم سنوي - ريان',
-        date: '١٠ يونيو ٢٠٢٤',
-        status: 'منتهي',
-        statusColor: AppColors.textGray,
-        icon: Icons.vaccines_outlined,
-      ),
-    ];
+    final auth = context.watch<AuthProvider>();
+    final vetProv = context.watch<VeterinaryProvider>();
+    LabProvider? labProv;
+    try {
+      labProv = context.watch<LabProvider>();
+    } on ProviderNotFoundException {
+      labProv = null;
+    }
+
+    final userName = auth.currentUserName.trim();
+    final userPhone = auth.currentUserPhone.trim();
+    bool matchesUser(String name, String phone) =>
+        (userName.isNotEmpty && name.trim() == userName) ||
+        (userPhone.isNotEmpty && phone.trim() == userPhone);
+
+    final matchedReservations = vetProv.reservationsVisitsList.where((r) {
+      final rName = (r['customerName'] ?? r['client'] ?? r['clientName'] ?? '').toString();
+      final rPhone = (r['phone'] ?? '').toString();
+      return matchesUser(rName, rPhone);
+    }).toList();
+
+    final matchedInvoices = vetProv.invoicesList.where((inv) {
+      final iName = (inv['clientName'] ?? inv['client'] ?? '').toString();
+      final iPhone = (inv['phone'] ?? '').toString();
+      return matchesUser(iName, iPhone);
+    }).toList();
+
+    String normalizedPhone(String value) {
+      final digits = normalizeAsciiDigits(value).replaceAll(RegExp(r'\D'), '');
+      if (digits.startsWith('966') && digits.length == 12) return '0${digits.substring(3)}';
+      if (digits.startsWith('00966') && digits.length == 14) return '0${digits.substring(5)}';
+      return digits;
+    }
+    final portalPhone = normalizedPhone(userPhone);
+    bool ownsLabInvoice(String phone) => portalPhone.isNotEmpty && normalizedPhone(phone) == portalPhone;
+
+    final matchedLabOrders = <LabSampleOrder>[];
+    if (labProv != null) {
+      final matchedLabInvIds = labProv.invoices
+          .where((linv) => linv.paymentStatus != 'ملغاة' && ownsLabInvoice(linv.customerPhone))
+          .map((linv) => linv.invoiceId)
+          .toSet();
+      final vetInvIds = vetProv.invoicesList.where((inv) => ownsLabInvoice((inv['phone'] ?? '').toString()) && inv['paymentStatus'] != 'ملغاة')
+          .map((inv) => inv['id']?.toString() ?? '').toSet();
+      final allInvIds = {...matchedLabInvIds, ...vetInvIds};
+      for (final o in labProv.orders) {
+        final centralInvoice = vetProv.findInvoiceById(o.invoiceId);
+        final ownerVerified = centralInvoice == null ? allInvIds.contains(o.invoiceId) : vetInvIds.contains(o.invoiceId);
+        if (ownerVerified && !o.isIntakePlaceholder && !o.simulatedResults) {
+          matchedLabOrders.add(o);
+        }
+      }
+    }
+
+    final matchedClient = vetProv.clientsList.cast<Map<String, dynamic>?>().firstWhere(
+          (c) => c != null && matchesUser((c['name'] ?? '').toString(), (c['phone'] ?? '').toString()),
+          orElse: () => null,
+        );
+    final matchedAnimals = ((matchedClient?['animals'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((a) => Map<String, dynamic>.from(a))
+        .toList();
+
+    Widget buildTabChip(int idx, String label, int count) {
+      final selected = _portalTabIndex == idx;
+      return ChoiceChip(
+        label: Text(
+          '$label ($count)',
+          style: TextStyle(
+            fontFamily: 'TajawalM',
+            fontSize: 12,
+            color: selected ? Colors.white : AppColors.textDark,
+          ),
+        ),
+        selected: selected,
+        selectedColor: AppColors.primary,
+        backgroundColor: const Color(0xFFF3F4F6),
+        onSelected: (_) => setState(() => _portalTabIndex = idx),
+      );
+    }
 
     return AnimatedSection(
       delay: const Duration(milliseconds: 200),
@@ -744,7 +910,7 @@ class _ProfileScreenState extends State<ProfileScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
-                  'آخر المواعيد',
+                  'بوابة متابعة العميل',
                   style: TextStyle(
                     fontFamily: 'TajawalM',
                     fontSize: 16,
@@ -766,9 +932,191 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                buildTabChip(0, 'حجوزاتي', matchedReservations.length),
+                buildTabChip(1, 'فواتيري', matchedInvoices.length),
+                buildTabChip(2, 'نتائج المختبر', matchedLabOrders.length),
+                buildTabChip(3, 'حيواناتي', matchedAnimals.length),
+              ],
+            ),
+            const SizedBox(height: 14),
             Container(height: 1, color: const Color(0xFFF0F0F0)),
             const SizedBox(height: 16),
-            ...appointments.map((apt) => _buildAppointmentItem(apt)),
+            if (_portalTabIndex == 0) ...[
+              if (matchedReservations.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      'لا توجد مواعيد مسجلة حتى الآن',
+                      style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textGray),
+                    ),
+                  ),
+                )
+              else
+                ...matchedReservations.take(8).map((r) {
+                  final status = (r['status'] ?? 'معلق').toString();
+                  final isDone = status == 'مكتمل' || status == 'تم الحضور';
+                  final isCancelled = status == 'ملغي' || status == 'ملغاة';
+                  final canCancel = !isDone && !isCancelled;
+                  final branch = (r['branch'] ?? '').toString();
+                  final time = (r['time'] ?? '').toString();
+                  final subMeta = [
+                    '#${r['id']}',
+                    if ((r['date'] ?? '').toString().isNotEmpty) r['date'].toString(),
+                    if (time.isNotEmpty) time,
+                    if (branch.isNotEmpty) branch,
+                  ].join(' • ');
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildAppointmentItem(
+                          _AppointmentData(
+                            title: '${r['service'] ?? 'زيارة بيطرية'} - ${r['animalName'] ?? r['animal'] ?? ''}',
+                            date: subMeta,
+                            status: status,
+                            statusColor: isCancelled
+                                ? Colors.red
+                                : (isDone ? const Color(0xFF27AE60) : const Color(0xFFD97706)),
+                            icon: Icons.medical_services_outlined,
+                          ),
+                        ),
+                        if (canCancel)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () {
+                                vetProv.cancelReservation(r['id'], reason: 'إلغاء من بوابة العميل');
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('تم إلغاء الحجز بنجاح'),
+                                    backgroundColor: Colors.orange,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.cancel_outlined, size: 15, color: Colors.red),
+                              label: const Text(
+                                'إلغاء الموعد',
+                                style: TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: Colors.red),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+            ] else if (_portalTabIndex == 1) ...[
+              if (matchedInvoices.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      'لا توجد فواتير مسجلة حتى الآن',
+                      style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textGray),
+                    ),
+                  ),
+                )
+              else
+                ...matchedInvoices.take(8).map((inv) {
+                  final grand = ((inv['grandTotal'] as num?) ?? 0).toDouble();
+                  final rem = ((inv['remainingAmount'] as num?) ?? 0).toDouble();
+                  final payStatus = (inv['paymentStatus'] ?? 'غير مدفوعة').toString();
+                  final isPaid = payStatus == 'مدفوعة';
+                  return _buildAppointmentItem(
+                    _AppointmentData(
+                      title: 'فاتورة #${inv['id']} (${grand.toStringAsFixed(2)} ر.س)',
+                      date: '${inv['date'] ?? ''} • المتبقي: ${rem.toStringAsFixed(2)} ر.س',
+                      status: payStatus,
+                      statusColor: isPaid ? const Color(0xFF27AE60) : const Color(0xFFD97706),
+                      icon: Icons.receipt_long_outlined,
+                    ),
+                  );
+                }),
+            ] else if (_portalTabIndex == 2) ...[
+              if (matchedLabOrders.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      'لا توجد نتائج تحاليل مخبرية مسجلة حتى الآن',
+                      style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textGray),
+                    ),
+                  ),
+                )
+              else
+                ...matchedLabOrders.take(8).map((o) {
+                  final isApproved = o.status == SampleStatus.approved && o.hasReportableResults;
+                  final isRejected = o.status == SampleStatus.rejected;
+                  final dateStr =
+                      '${o.orderDate.year}-${o.orderDate.month.toString().padLeft(2, '0')}-${o.orderDate.day.toString().padLeft(2, '0')}';
+                  final data = _AppointmentData(
+                      title: '${o.testCategory} - ${o.patientName}',
+                      date: 'باركود: ${o.barcode} • $dateStr${isApproved ? " • ${o.results.length} مؤشر معتمد" : ""}',
+                      status: isApproved ? 'معتمد (جاهز)' : (isRejected ? 'مرفوض' : (o.awaitingCollection ? 'بانتظار السحب' : 'قيد الفحص')),
+                      statusColor: isApproved
+                          ? const Color(0xFF27AE60)
+                          : (isRejected ? Colors.red : const Color(0xFF2563EB)),
+                      icon: Icons.biotech_outlined,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildAppointmentItem(data),
+                      if (isApproved)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TextButton.icon(
+                            onPressed: () async {
+                              try {
+                                await LabExportService.exportInvoiceHtml(LabInvoiceLink(
+                                  invoiceId: o.invoiceId, customerName: userName, customerPhone: userPhone,
+                                  date: o.orderDate, totalAmount: o.testPrice, labOrders: [o],
+                                ));
+                              } on Exception catch (error) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                  content: Text(error.toString().replaceFirst('Exception: ', '')),
+                                ));
+                              }
+                            },
+                            icon: const Icon(Icons.download_outlined),
+                            label: const Text('تقرير النتيجة'),
+                          ),
+                        ),
+                    ],
+                  );
+                }),
+            ] else ...[
+              if (matchedAnimals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: Text(
+                      'لا توجد حيوانات مسجلة في ملفك حتى الآن',
+                      style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textGray),
+                    ),
+                  ),
+                )
+              else
+                ...matchedAnimals.map((a) {
+                  final heads = (a['headCount'] as num?)?.toInt() ?? 1;
+                  return _buildAppointmentItem(
+                    _AppointmentData(
+                      title: '${a['name'] ?? 'حيوان'} (${a['species'] ?? 'غير محدد'})',
+                      date: 'السلالة: ${a['breed'] ?? '-'} • العدد: $heads رأس',
+                      status: (a['vaxStatus'] ?? 'مسجل').toString(),
+                      statusColor: const Color(0xFF27AE60),
+                      icon: Icons.pets_outlined,
+                    ),
+                  );
+                }),
+            ],
           ],
         ),
       ),
@@ -853,27 +1201,31 @@ class _ProfileScreenState extends State<ProfileScreen>
           child: Icon(icon, color: AppColors.primary, size: 17),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontFamily: 'TajawalR',
-                fontSize: 11,
-                color: AppColors.textGray,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: 'TajawalR',
+                  fontSize: 11,
+                  color: AppColors.textGray,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              style: const TextStyle(
-                fontFamily: 'TajawalM',
-                fontSize: 14,
-                color: AppColors.textDark,
+              const SizedBox(height: 2),
+              Text(
+                value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'TajawalM',
+                  fontSize: 14,
+                  color: AppColors.textDark,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

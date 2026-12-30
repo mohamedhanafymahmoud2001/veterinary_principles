@@ -30,23 +30,32 @@ class _LoginState extends State<Login> {
 
   void _submitLogin(BuildContext context, AuthProvider provider) async {
     if (_formKey.currentState!.validate()) {
+      provider.clearError();
       final messenger = ScaffoldMessenger.of(context);
+      final navigator = Navigator.of(context);
+      final successMsg = context.translate('snack_login_success');
       bool success = await provider.login(
         _emailController.text.trim(),
         _passwordController.text,
       );
-      if (success && mounted) {
+      if (!mounted) return;
+      if (success) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              context.translate('snack_login_success'),
+              successMsg,
               textAlign: TextAlign.center,
               style: const TextStyle(fontFamily: 'TajawalM'),
             ),
             backgroundColor: AppColors.primary,
           ),
         );
-        Navigator.of(context).pushReplacementNamed('/erp');
+        navigator.pushReplacementNamed('/erp');
+      } else {
+        showAuthErrorSnackBar(
+          this.context,
+          provider.lastError ?? 'تعذر تسجيل الدخول، يرجى التحقق من البيانات',
+        );
       }
     }
   }
@@ -66,7 +75,10 @@ class _LoginState extends State<Login> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Welcome Text
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 Text(
                   context.translate('welcome_title'),
@@ -77,7 +89,6 @@ class _LoginState extends State<Login> {
                     color: AppColors.textDark,
                   ),
                 ),
-                const SizedBox(width: 8),
                 const Text(
                   '👋',
                   style: TextStyle(fontSize: 28),
@@ -108,10 +119,11 @@ class _LoginState extends State<Login> {
                 size: 20,
               ),
               validator: (value) {
-                if (value == null || value.isEmpty) {
+                final clean = value?.trim() ?? '';
+                if (clean.isEmpty) {
                   return context.translate('val_enter_email');
                 }
-                if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value)) {
+                if (!RegExp(r'^[\w.+\-]+@([\w\-]+\.)+[\w\-]{2,}$').hasMatch(clean)) {
                   return context.translate('val_valid_email');
                 }
                 return null;
@@ -141,10 +153,10 @@ class _LoginState extends State<Login> {
                 ),
               ),
               validator: (value) {
-                if (value == null || value.isEmpty) {
+                if (value == null || value.trim().isEmpty) {
                   return context.translate('val_enter_password');
                 }
-                if (value.length < 6) {
+                if (value.trim().length < 6) {
                   return context.translate('val_password_length');
                 }
                 return null;
@@ -157,6 +169,7 @@ class _LoginState extends State<Login> {
               alignment: Alignment.center,
               child: TextButton(
                 onPressed: () {
+                  authProvider.clearError();
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -178,42 +191,52 @@ class _LoginState extends State<Login> {
             const SizedBox(height: 24),
             
             // Don't have an account link
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  context.translate('dont_have_account'),
-                  style: const TextStyle(
-                    fontFamily: 'TajawalR',
-                    fontSize: 14,
-                    color: AppColors.textGray,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () {
-                    authProvider.resetRegisterFields();
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const RegisterScreen(),
-                      ),
-                    );
-                  },
-                  child: Text(
-                    context.translate('create_account_btn'),
+            Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    context.translate('dont_have_account'),
                     style: const TextStyle(
-                      fontFamily: 'TajawalM',
+                      fontFamily: 'TajawalR',
                       fontSize: 14,
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.underline,
+                      color: AppColors.textGray,
                     ),
                   ),
-                ),
-              ],
+                  GestureDetector(
+                    onTap: () {
+                      authProvider.resetRegisterFields();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const RegisterScreen(),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      context.translate('create_account_btn'),
+                      style: const TextStyle(
+                        fontFamily: 'TajawalM',
+                        fontSize: 14,
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.bold,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 40),
             
+            AuthErrorBanner(
+              errorMessage: authProvider.lastError,
+              onDismiss: authProvider.clearError,
+            ),
+
             // Login Button
             Center(
               child: PrimaryButton(

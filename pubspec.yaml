@@ -36,20 +36,15 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  hive: 
-  hive_flutter:
+  hive_flutter: ^1.1.0
   provider: ^6.1.5+1
-  dio: ^5.9.2
-  http: ^1.6.0
-  firebase_messaging: ^16.4.0
   url_launcher: ^6.3.2
-  rename: ^3.1.0
+  fl_chart: ^0.70.2
+  cryptography: ^2.9.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  hive_generator: 
-  build_runner:
   flutter_launcher_icons: ^0.14.4
   flutter_lints: ^2.0.1
 flutter_icons:
@@ -58,7 +53,7 @@ flutter_icons:
   image_path: "assets/images/logo.png"
   windows:
     generate: true
-    image_path: "images/logo.png"
+    image_path: "assets/images/logo.png"
     icon_size: 48
 
 # For information on the generic Dart part of this file, see the
@@ -111,5 +106,9 @@ flutter:
     - family: TajawalR
       fonts:
         - asset: assets/fonts/Tajawal-Regular.ttf
+    - family: TajawalB
+      fonts:
+        - asset: assets/fonts/Tajawal-Medium.ttf
+          weight: 700
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package

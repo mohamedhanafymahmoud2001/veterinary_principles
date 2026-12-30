@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../core/clinic_identity.dart';
 import '../prov/auth_provider.dart';
+import '../prov/language_provider.dart';
 import 'app_colors.dart';
+import 'app_localizations.dart';
 
 class AppNavbar extends StatefulWidget {
   final int currentIndex;
@@ -16,14 +19,6 @@ class _AppNavbarState extends State<AppNavbar>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _fadeAnim;
-
-  final List<_NavItem> _items = [
-    _NavItem(label: 'الرئيسية', index: 0),
-    _NavItem(label: 'تعرف علينا', index: 1),
-    _NavItem(label: 'الخدمات', index: 2),
-    _NavItem(label: 'مقالات طبية', index: 3),
-    _NavItem(label: 'اتصل بنا', index: 4),
-  ];
 
   @override
   void initState() {
@@ -55,9 +50,28 @@ class _AppNavbarState extends State<AppNavbar>
     Navigator.of(context).pushReplacementNamed(route);
   }
 
+  T? _maybeWatch<T>(BuildContext context) {
+    try {
+      return context.watch<T>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isWide = MediaQuery.of(context).size.width >= 850;
+    final langProv = _maybeWatch<LanguageProvider>(context);
+    final authProv = _maybeWatch<AuthProvider>(context);
+    final bool isLoggedIn = authProv?.isAuthenticated ?? false;
+
+    final List<_NavItem> items = [
+      _NavItem(label: context.translate('nav_home'), index: 0),
+      _NavItem(label: context.translate('nav_about'), index: 1),
+      _NavItem(label: context.translate('nav_services'), index: 2),
+      _NavItem(label: context.translate('nav_blog'), index: 3),
+      _NavItem(label: context.translate('nav_contact'), index: 4),
+    ];
 
     return FadeTransition(
       opacity: _fadeAnim,
@@ -76,111 +90,158 @@ class _AppNavbarState extends State<AppNavbar>
           bottom: false,
           child: Container(
             height: 64,
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: isWide ? 24 : 12),
             child: Row(
               children: [
-                // Logo + Name
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.3),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/images/logo.png',
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    if (isWide)
-                      const Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'مختبر المبادئ البيطري',
-                            style: TextStyle(
-                              fontFamily: 'TajawalM',
-                              fontSize: 13,
-                              color: AppColors.textDark,
-                              fontWeight: FontWeight.bold,
+                // Logo + Name (clickable to go Home)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => _navigateTo(context, 0),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.3),
+                              width: 1.5,
                             ),
                           ),
-                          Text(
-                            'AL - MABADI VETERINARY LAP',
-                            style: TextStyle(
-                              fontFamily: 'TajawalR',
-                              fontSize: 9,
-                              color: AppColors.textGray,
+                          child: ClipOval(
+                            child: Image.asset(
+                              'assets/images/logo.png',
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Icon(
+                                Icons.pets_rounded,
+                                color: AppColors.primary,
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: isWide ? 10 : 6),
+                        if (isWide)
+                          const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                ClinicIdentity.nameAr,
+                                style: TextStyle(
+                                  fontFamily: 'TajawalM',
+                                  fontSize: 13,
+                                  color: AppColors.textDark,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                ClinicIdentity.nameEn,
+                                style: TextStyle(
+                                  fontFamily: 'TajawalR',
+                                  fontSize: 9,
+                                  color: AppColors.textGray,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                // Nav Items + Actions (scaled down cleanly on narrow phones)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isWide)
+                          Row(
+                            children: items.map((item) {
+                              final bool isActive = item.index == widget.currentIndex;
+                              return _NavButton(
+                                label: item.label,
+                                isActive: isActive,
+                                onTap: () => _navigateTo(context, item.index),
+                              );
+                            }).toList(),
+                          )
+                        else
+                          _MobileMenuButton(
+                            items: items,
+                            currentIndex: widget.currentIndex,
+                            onNavigate: (index) => _navigateTo(context, index),
+                          ),
+                        if (langProv != null) ...[
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: langProv.isArabic ? 'English' : 'العربية',
+                            child: InkWell(
+                              onTap: langProv.toggleLanguage,
+                              borderRadius: BorderRadius.circular(18),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                child: Text(
+                                  langProv.isArabic ? 'EN' : 'AR',
+                                  style: const TextStyle(
+                                    fontFamily: 'TajawalM',
+                                    fontSize: 12,
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                  ],
-                ),
-                const Spacer(),
-                // Nav Items
-                if (isWide)
-                  Row(
-                    children: _items.map((item) {
-                      final bool isActive = item.index == widget.currentIndex;
-                      return _NavButton(
-                        label: item.label,
-                        isActive: isActive,
-                        onTap: () => _navigateTo(context, item.index),
-                      );
-                    }).toList(),
-                  )
-                else
-                  _MobileMenuButton(
-                    items: _items,
-                    currentIndex: widget.currentIndex,
-                    onNavigate: (index) => _navigateTo(context, index),
-                  ),
-                const SizedBox(width: 12),
-                // Book Button / Login Button
-                _BookButton(
-                  onTap: () {
-                    if (Provider.of<AuthProvider>(context, listen: false).isAuthenticated) {
-                      _navigateTo(context, 4);
-                    } else {
-                      Navigator.of(context).pushNamed('/login');
-                    }
-                  },
-                ),
-                if (Provider.of<AuthProvider>(context).isAuthenticated) ...[
-                  const SizedBox(width: 8),
-                  // ERP Button
-                  _ErpButton(
-                    onTap: () => Navigator.of(context).pushNamed('/erp'),
-                  ),
-                  const SizedBox(width: 8),
-                  // User icon
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pushNamed('/profile'),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.08),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.person_outline,
-                        color: AppColors.primary,
-                        size: 20,
-                      ),
+                        SizedBox(width: isWide ? 8 : 4),
+                        _BookButton(
+                          isLoggedIn: isLoggedIn,
+                          onTap: () {
+                            if (isLoggedIn) {
+                              _navigateTo(context, 4);
+                            } else {
+                              Navigator.of(context).pushNamed('/login');
+                            }
+                          },
+                        ),
+                        if (isLoggedIn) ...[
+                          if (authProv?.currentUserRole != 'عميل') ...[
+                            const SizedBox(width: 6),
+                            _ErpButton(
+                              onTap: () => Navigator.of(context).pushNamed('/erp'),
+                            ),
+                          ],
+                          const SizedBox(width: 6),
+                          MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () => Navigator.of(context).pushNamed('/profile'),
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.08),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.person_outline,
+                                  color: AppColors.primary,
+                                  size: 19,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
@@ -211,24 +272,18 @@ class _NavButtonState extends State<_NavButton> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: (widget.isActive || _hovered)
-                ? AppColors.primary.withValues(alpha: 0.06)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
           child: Text(
             widget.label,
             style: TextStyle(
-              fontFamily: 'TajawalM',
-              fontSize: 13,
+              fontFamily: widget.isActive ? 'TajawalM' : 'TajawalR',
+              fontSize: 13.5,
               color: (widget.isActive || _hovered) ? AppColors.primary : AppColors.textDark,
               fontWeight: widget.isActive ? FontWeight.bold : FontWeight.normal,
             ),
@@ -240,8 +295,9 @@ class _NavButtonState extends State<_NavButton> {
 }
 
 class _BookButton extends StatefulWidget {
+  final bool isLoggedIn;
   final VoidCallback onTap;
-  const _BookButton({required this.onTap});
+  const _BookButton({required this.isLoggedIn, required this.onTap});
 
   @override
   State<_BookButton> createState() => _BookButtonState();
@@ -252,15 +308,15 @@ class _BookButtonState extends State<_BookButton> {
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = Provider.of<AuthProvider>(context);
-    final bool isLoggedIn = authProvider.isAuthenticated;
-    final String label = isLoggedIn ? 'احجز موعد' : 'تسجيل دخول';
-    final Color buttonColor = isLoggedIn
+    final String label =
+        context.translate(widget.isLoggedIn ? 'nav_book_now' : 'nav_login');
+    final Color buttonColor = widget.isLoggedIn
         ? (_hovered ? const Color(0xFF219653) : const Color(0xFF27AE60))
         : (_hovered ? const Color(0xFF5D0909) : AppColors.primary);
-    final Color shadowColor = isLoggedIn ? const Color(0xFF27AE60) : AppColors.primary;
+    final Color shadowColor = widget.isLoggedIn ? const Color(0xFF27AE60) : AppColors.primary;
 
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
@@ -308,6 +364,7 @@ class _ErpButtonState extends State<_ErpButton> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
@@ -334,12 +391,12 @@ class _ErpButtonState extends State<_ErpButton> {
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Icons.grid_view_rounded, color: Colors.white, size: 14),
-              SizedBox(width: 6),
+            children: [
+              const Icon(Icons.grid_view_rounded, color: Colors.white, size: 14),
+              const SizedBox(width: 6),
               Text(
-                'نظام ERP',
-                style: TextStyle(
+                context.translate('nav_erp_panel'),
+                style: const TextStyle(
                   fontFamily: 'TajawalM',
                   fontSize: 12,
                   color: Colors.white,
@@ -353,7 +410,6 @@ class _ErpButtonState extends State<_ErpButton> {
     );
   }
 }
-
 
 class _MobileMenuButton extends StatelessWidget {
   final List<_NavItem> items;

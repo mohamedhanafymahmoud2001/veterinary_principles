@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/veterinary_provider.dart';
 
 class VetVisitsScreen extends StatefulWidget {
   final void Function(Map<String, dynamic>)? onOpenVisit;
@@ -10,67 +12,79 @@ class VetVisitsScreen extends StatefulWidget {
 }
 
 class _VetVisitsScreenState extends State<VetVisitsScreen> {
-  String _statusFilter = 'pending';
+  String _statusFilter = 'all';
   String _searchQuery = '';
   int _currentPage = 1;
   final int _perPage = 15;
   final TextEditingController _searchCtrl = TextEditingController();
 
-  final List<Map<String, dynamic>> _allVisits = List.generate(120, (i) {
-    final int id = i + 1;
-    final services = ['عيادة', 'مختبر', 'صيدلية'];
-    final statuses = ['معلق', 'تم الحضور', 'معلق', 'معلق', 'لم يتم الحضور'];
-    final animals = ['لوسي', 'ماكس', 'دوغلاس', 'بيلا', 'تشارلي', 'مولي'];
-    final animalTypes = ['كلب', 'قط', 'كلب', 'قط', 'كلب', 'قط'];
-    final names = [
-      'محمد خالد ابن سلمان',
-      'أحمد محمود العلي',
-      'سارة عبد الله الفهد',
-      'فاطمة عمر الخطيب',
-      'خالد يوسف الرشيدي',
-    ];
-    final phones = [
-      '+20 182763542',
-      '+20 192837465',
-      '+20 152637489',
-      '+20 165432198',
-      '+20 178901234',
-    ];
-    final idx = i % names.length;
-    return {
-      'id': id,
-      'customerName': names[idx],
-      'phone': phones[idx],
-      'status': statuses[i % statuses.length],
-      'service': services[i % services.length],
-      'animalName': animals[i % animals.length],
-      'animalType': animalTypes[i % animalTypes.length],
-      'date': '${(i % 28) + 1} / 7 / 2026',
-    };
-  });
+  bool _requiresVetClinic(Map<String, dynamic> r) {
+    final rawServices = (r['services'] as List?)?.map((e) => e.toString()).toList() ?? const <String>[];
+    final singleService = (r['service'] ?? '').toString();
+    if (rawServices.isEmpty && singleService.trim().isEmpty) return true;
+    final all = [...rawServices, if (singleService.trim().isNotEmpty) singleService];
+    return all.any((s) =>
+        s.contains('عيادة') ||
+        s.contains('كشف') ||
+        s.contains('استشارة') ||
+        s.contains('جراح') ||
+        s.contains('عملي') ||
+        s.contains('ولاد') ||
+        s.contains('تطعيم') ||
+        s.contains('شامل') ||
+        s.contains('حقل'));
+  }
 
-  List<Map<String, dynamic>> get _filtered {
-    return _allVisits.where((v) {
+  List<Map<String, dynamic>> _mergedVisits(VeterinaryProvider vetProv) {
+    return vetProv.reservationsVisitsList.where(_requiresVetClinic).map((r) {
+      final services = (r['services'] as List?)?.map((e) => e.toString()).toList() ?? const ['خدمة العيادة'];
+      final profile = VeterinaryProvider.resolveVisitPatientProfile(r, vetProv: vetProv);
+      return {
+        ...r,
+        'customerName': r['customerName'] ?? r['client'] ?? r['clientName'] ?? 'عميل',
+        'animalName': profile['animalName'],
+        'animalType': profile['species'],
+        'species': profile['species'],
+        'animalCount': profile['headCount'],
+        'selectionMode': profile['animalScope'],
+        'breed': profile['breed'],
+        'gender': profile['gender'],
+        'service': services.join(' - '),
+        'date': r['date'] ?? 'اليوم',
+      };
+    }).toList();
+  }
+
+  List<Map<String, dynamic>> _filteredFor(List<Map<String, dynamic>> visits) {
+    final q = _searchQuery.trim().toLowerCase();
+    return visits.where((v) {
       final matchStatus = _statusFilter == 'all' ||
           (_statusFilter == 'pending' && v['status'] == 'معلق') ||
           (_statusFilter == 'attended' && v['status'] == 'تم الحضور') ||
           (_statusFilter == 'absent' && v['status'] == 'لم يتم الحضور');
-      final matchSearch = _searchQuery.isEmpty ||
-          v['customerName'].toString().contains(_searchQuery) ||
-          v['id'].toString().contains(_searchQuery);
+      final matchSearch = q.isEmpty ||
+          v['customerName'].toString().toLowerCase().contains(q) ||
+          v['id'].toString().toLowerCase().contains(q) ||
+          (v['phone']?.toString() ?? '').toLowerCase().contains(q) ||
+          (v['animalName']?.toString() ?? '').toLowerCase().contains(q) ||
+          (v['animalType']?.toString() ?? '').toLowerCase().contains(q) ||
+          (v['service']?.toString() ?? '').toLowerCase().contains(q) ||
+          (v['linkedInvoiceId']?.toString() ?? '').toLowerCase().contains(q);
       return matchStatus && matchSearch;
     }).toList();
   }
 
-  List<Map<String, dynamic>> get _paged {
-    final list = _filtered;
-    final start = (_currentPage - 1) * _perPage;
+  List<Map<String, dynamic>> _pagedFor(List<Map<String, dynamic>> list) {
+    final total = _totalPagesFor(list);
+    final safePage = total > 0 ? _currentPage.clamp(1, total) : 1;
+    final start = (safePage - 1) * _perPage;
     final end = (start + _perPage).clamp(0, list.length);
     if (start >= list.length) return [];
     return list.sublist(start, end);
   }
 
-  int get _totalPages => (_filtered.length / _perPage).ceil();
+  int _totalPagesFor(List<Map<String, dynamic>> list) =>
+      list.isEmpty ? 1 : (list.length / _perPage).ceil();
 
   @override
   void dispose() {
@@ -80,13 +94,18 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final vetProv = context.watch<VeterinaryProvider>();
+    final filtered = _filteredFor(_mergedVisits(vetProv));
+    final paged = _pagedFor(filtered);
+    final totalPages = _totalPagesFor(filtered);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Column(
         children: [
           _buildHeader(),
           Expanded(
-            child: _paged.isEmpty
+            child: paged.isEmpty
                 ? const Center(
                     child: Text('لا توجد زيارات',
                         style: TextStyle(
@@ -97,9 +116,9 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       children: [
-                        _buildGrid(),
+                        _buildGrid(paged),
                         const SizedBox(height: 16),
-                        _buildPagination(),
+                        _buildPagination(totalPages),
                       ],
                     ),
                   ),
@@ -125,9 +144,9 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(children: [
-                _buildBreadcrumb(),
-                const Spacer(),
-                _buildSearchField(),
+                Expanded(child: _buildBreadcrumb()),
+                const SizedBox(width: 8),
+                Flexible(child: _buildSearchField(compact: true)),
               ]),
               const SizedBox(height: 8),
               _buildStatusFilter(),
@@ -147,7 +166,10 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
   }
 
   Widget _buildBreadcrumb() {
-    return Row(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 2,
+      runSpacing: 2,
       children: [
         const Text('العيادة البيطرية',
             style: TextStyle(
@@ -208,9 +230,10 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
     );
   }
 
-  Widget _buildSearchField() {
+  Widget _buildSearchField({bool compact = false}) {
     return Container(
-      width: 180,
+      constraints: BoxConstraints(maxWidth: compact ? 180 : 200),
+      width: compact ? null : 180,
       height: 36,
       decoration: BoxDecoration(
         color: const Color(0xFFF4F6F8),
@@ -251,7 +274,7 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
 
   // ─── GRID ─────────────────────────────────────────────────
 
-  Widget _buildGrid() {
+  Widget _buildGrid(List<Map<String, dynamic>> visits) {
     return LayoutBuilder(builder: (context, constraints) {
       int cols;
       if (constraints.maxWidth >= 1100) {
@@ -270,7 +293,6 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
       final double cardWidth =
           (constraints.maxWidth - (cols - 1) * spacing) / cols;
 
-      final visits = _paged;
       final List<Widget> rows = [];
 
       for (int i = 0; i < visits.length; i += cols) {
@@ -308,20 +330,24 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
 
   // ─── PAGINATION ───────────────────────────────────────────
 
-  Widget _buildPagination() {
-    if (_totalPages <= 1) return const SizedBox.shrink();
+  Widget _buildPagination(int totalPages) {
+    if (totalPages <= 1) return const SizedBox.shrink();
 
-    final pages = _buildPageNumbers();
+    final pages = _buildPageNumbers(totalPages);
 
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+      width: double.infinity,
+      child: Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
           // Next button
           _paginationBtn(
             label: 'التالي',
-            onTap: _currentPage < _totalPages
+            onTap: _currentPage < totalPages
                 ? () => setState(() => _currentPage++)
                 : null,
           ),
@@ -381,7 +407,9 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
                 ? () => setState(() => _currentPage--)
                 : null,
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -408,11 +436,11 @@ class _VetVisitsScreenState extends State<VetVisitsScreen> {
     );
   }
 
-  List<int> _buildPageNumbers() {
+  List<int> _buildPageNumbers(int totalPages) {
     // Show: first, ..., current-1, current, current+1, ..., last
-    final Set<int> pages = {1, _totalPages};
+    final Set<int> pages = {1, totalPages};
     for (int i = _currentPage - 1; i <= _currentPage + 1; i++) {
-      if (i >= 1 && i <= _totalPages) pages.add(i);
+      if (i >= 1 && i <= totalPages) pages.add(i);
     }
     final sorted = pages.toList()..sort();
     final List<int> result = [];
@@ -537,24 +565,50 @@ class _VisitCardState extends State<_VisitCard> {
               const Divider(height: 1, color: Color(0xFFF0F0F0)),
               const SizedBox(height: 8),
 
-              // Reservation number
+              // Reservation number + linked invoice
               Row(
                 children: [
-                  Text(
+                  const Text(
                     'رقم الحجز : ',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontFamily: 'TajawalR',
                         fontSize: 10,
                         color: AppColors.textGray),
                   ),
-                  Text(
-                    '${v['id']}',
-                    style: const TextStyle(
-                        fontFamily: 'TajawalM',
-                        fontSize: 11,
-                        color: AppColors.textDark,
-                        fontWeight: FontWeight.bold),
+                  Expanded(
+                    child: Text(
+                      '${v['id']}',
+                      style: const TextStyle(
+                          fontFamily: 'TajawalM',
+                          fontSize: 11,
+                          color: AppColors.textDark,
+                          fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                  if ((v['linkedInvoiceId'] ?? '').toString().isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDCFCE7),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          v['linkedInvoiceId'].toString(),
+                          style: const TextStyle(
+                            fontFamily: 'TajawalB',
+                            fontSize: 9.5,
+                            color: Color(0xFF15803D),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 4),
@@ -580,40 +634,58 @@ class _VisitCardState extends State<_VisitCard> {
               ),
               const SizedBox(height: 8),
 
-              // Service badge + status dot
-              Row(
+              // Service badge + status dot (Wrap prevents overflow on narrow grid cards)
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      service,
-                      style: const TextStyle(
-                          fontFamily: 'TajawalM',
-                          fontSize: 10,
-                          color: AppColors.primary),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 165),
+                    child: Tooltip(
+                      message: service,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          service,
+                          style: const TextStyle(
+                              fontFamily: 'TajawalM',
+                              fontSize: 10,
+                              color: AppColors.primary),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _statusColor(v['status']),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    v['status'],
-                    style: TextStyle(
-                        fontFamily: 'TajawalR',
-                        fontSize: 9,
-                        color: _statusColor(v['status'])),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _statusColor(v['status']),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        v['status'],
+                        style: TextStyle(
+                            fontFamily: 'TajawalR',
+                            fontSize: 9.5,
+                            color: _statusColor(v['status'])),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ],
               ),

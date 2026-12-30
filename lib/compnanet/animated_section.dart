@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+import 'package:flutter/material.dart';
 
 /// A widget that animates its child into view when scrolled into the viewport.
 /// Supports fade-in + slide-up with configurable delay.
@@ -27,6 +28,7 @@ class _AnimatedSectionState extends State<AnimatedSection>
   late Animation<double> _slideAnim;
   bool _isVisible = false;
   ScrollPosition? _scrollPosition;
+  Timer? _delayTimer;
 
   @override
   void initState() {
@@ -51,6 +53,7 @@ class _AnimatedSectionState extends State<AnimatedSection>
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
     _unsubscribeFromScroll();
     _controller.dispose();
     super.dispose();
@@ -102,7 +105,8 @@ class _AnimatedSectionState extends State<AnimatedSection>
     if (_isVisible) return;
     _isVisible = true;
     _unsubscribeFromScroll();
-    Future.delayed(widget.delay, () {
+    _delayTimer?.cancel();
+    _delayTimer = Timer(widget.delay, () {
       if (mounted) {
         _controller.forward();
       }
@@ -154,6 +158,7 @@ class _AnimatedCounterState extends State<AnimatedCounter>
   late Animation<double> _animation;
   bool _isVisible = false;
   ScrollPosition? _scrollPosition;
+  Timer? _delayTimer;
 
   @override
   void initState() {
@@ -164,6 +169,20 @@ class _AnimatedCounterState extends State<AnimatedCounter>
   }
 
   @override
+  void didUpdateWidget(covariant AnimatedCounter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target != widget.target) {
+      _animation = Tween<double>(
+        begin: _animation.value,
+        end: widget.target.toDouble(),
+      ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
+      if (_isVisible) {
+        _controller.forward(from: 0);
+      }
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _subscribeToScroll();
@@ -171,6 +190,7 @@ class _AnimatedCounterState extends State<AnimatedCounter>
 
   @override
   void dispose() {
+    _delayTimer?.cancel();
     _unsubscribeFromScroll();
     _controller.dispose();
     super.dispose();
@@ -222,7 +242,8 @@ class _AnimatedCounterState extends State<AnimatedCounter>
     if (_isVisible) return;
     _isVisible = true;
     _unsubscribeFromScroll();
-    Future.delayed(const Duration(milliseconds: 200), () {
+    _delayTimer?.cancel();
+    _delayTimer = Timer(const Duration(milliseconds: 200), () {
       if (mounted) _controller.forward();
     });
   }
@@ -263,10 +284,15 @@ class _StaggeredListState extends State<StaggeredList>
   late List<AnimationController> _controllers;
   late List<Animation<double>> _fadeAnims;
   late List<Animation<double>> _slideAnims;
+  final List<Timer> _delayTimers = [];
 
   @override
   void initState() {
     super.initState();
+    _initStaggerAnimations();
+  }
+
+  void _initStaggerAnimations() {
     _controllers = List.generate(
       widget.children.length,
       (i) => AnimationController(vsync: this, duration: widget.itemDuration),
@@ -282,17 +308,37 @@ class _StaggeredListState extends State<StaggeredList>
         .toList();
 
     for (int i = 0; i < _controllers.length; i++) {
-      Future.delayed(widget.itemDelay * i, () {
-        if (mounted) _controllers[i].forward();
+      final timer = Timer(widget.itemDelay * i, () {
+        if (mounted && i < _controllers.length) {
+          _controllers[i].forward();
+        }
       });
+      _delayTimers.add(timer);
+    }
+  }
+
+  void _disposeStaggerResources() {
+    for (final t in _delayTimers) {
+      t.cancel();
+    }
+    _delayTimers.clear();
+    for (final c in _controllers) {
+      c.dispose();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant StaggeredList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.children.length != widget.children.length) {
+      _disposeStaggerResources();
+      _initStaggerAnimations();
     }
   }
 
   @override
   void dispose() {
-    for (final c in _controllers) {
-      c.dispose();
-    }
+    _disposeStaggerResources();
     super.dispose();
   }
 
@@ -323,12 +369,14 @@ class HoverCard extends StatefulWidget {
   final Widget child;
   final double elevation;
   final BorderRadius borderRadius;
+  final MouseCursor cursor;
 
   const HoverCard({
     super.key,
     required this.child,
     this.elevation = 8,
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
+    this.cursor = MouseCursor.defer,
   });
 
   @override
@@ -365,6 +413,7 @@ class _HoverCardState extends State<HoverCard>
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: widget.cursor,
       onEnter: (_) => _controller.forward(),
       onExit: (_) => _controller.reverse(),
       child: AnimatedBuilder(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
 import 'about_company_screen.dart';
 import 'services_screen.dart';
 import 'articles_screen.dart';
@@ -18,34 +20,6 @@ class WebsiteSettingsScreen extends StatefulWidget {
 class _WebsiteSettingsScreenState extends State<WebsiteSettingsScreen> {
   String? _activeSubScreen;
 
-  // About Company state
-  String _aboutTitle = 'نبذة عن الشركة';
-  String _aboutDescription =
-      'شركة المبادئ البيطرية، تأسست عام 2017م في المملكة العربية السعودية، وهي إحدى الشركات الرائدة في تقديم الخدمات والحلول البيطرية المتكاملة. منذ تأسيسها، التزمت الشركة بتعزيز صحة الحيوانات وتحسين إنتاجية الثروة الحيوانية من خلال دمج الخبرة العلمية والتكنولوجيا الحديثة.';
-  int _aboutAnimalsCount = 132;
-  int _aboutYearsExperience = 8;
-  List<String> _aboutImages = ['assets/images/center.png', 'assets/images/center2.png'];
-
-  // Ad Banner state
-  String _bannerTitle = 'مرحبا بكم في مركزنا البيطري';
-  String _bannerDescription = 'رعاية متكاملة لحيوانك من خلال خدماتنا المخصصة';
-
-  // Services state
-  List<Map<String, String>> _services = [
-    {
-      'title': 'الصيدلية',
-      'description': 'أدوية ومستلزمات بيطرية موثوقة ومتوفرة دائماً',
-    },
-    {
-      'title': 'العيادة',
-      'description': 'رعاية بيطرية متكاملة وتشخيص احترافي',
-    },
-    {
-      'title': 'المختبر',
-      'description': 'تحاليل وفحوصات دقيقة بأحدث الأجهزة',
-    },
-  ];
-
   Widget _buildSubScreen() {
     switch (_activeSubScreen) {
       case 'articles':
@@ -63,62 +37,56 @@ class _WebsiteSettingsScreenState extends State<WebsiteSettingsScreen> {
     }
   }
 
-  void _showAboutCompanyDialog() {
+  void _showAboutCompanyDialog(WebsiteSettingsProvider webProv) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (ctx) => AboutCompanyDialog(
-        title: _aboutTitle,
-        description: _aboutDescription,
-        animalsCount: _aboutAnimalsCount,
-        yearsExperience: _aboutYearsExperience,
-        images: _aboutImages,
+        title: webProv.aboutTitle,
+        description: webProv.aboutDescription,
+        animalsCount: webProv.animalsCount,
+        yearsExperience: webProv.yearsExperience,
+        images: webProv.aboutImages,
         onSave: (title, description, animalsCount, yearsExperience, images) {
-          setState(() {
-            _aboutTitle = title;
-            _aboutDescription = description;
-            _aboutAnimalsCount = animalsCount;
-            _aboutYearsExperience = yearsExperience;
-            _aboutImages = images;
-          });
+          webProv.updateAboutCompany(
+            title: title,
+            description: description,
+            animalsCount: animalsCount,
+            yearsExperience: yearsExperience,
+            images: images,
+          );
         },
       ),
     );
   }
 
-  void _showServicesDialog() {
+  void _showServicesDialog(WebsiteSettingsProvider webProv) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (ctx) => ServicesDialog(
-        services: _services,
-        onSave: (updatedServices) {
-          setState(() {
-            _services = updatedServices;
-          });
-        },
+        services: webProv.coreServices,
+        onSave: webProv.updateCoreServices,
       ),
     );
   }
 
-  void _showAdBannerDialog() {
+  void _showAdBannerDialog(WebsiteSettingsProvider webProv) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (ctx) => AdBannerDialog(
-        initialTitle: _bannerTitle,
-        initialDescription: _bannerDescription,
+        initialTitle: webProv.bannerTitle,
+        initialDescription: webProv.bannerDescription,
         onSave: (newTitle, newDesc) {
-          setState(() {
-            _bannerTitle = newTitle;
-            _bannerDescription = newDesc;
-          });
+          webProv.updateBanner(title: newTitle, description: newDesc);
         },
       ),
     );
   }
 
   Widget _buildMainDashboard() {
+    final webProv = context.watch<WebsiteSettingsProvider>();
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -148,12 +116,12 @@ class _WebsiteSettingsScreenState extends State<WebsiteSettingsScreen> {
                 _buildSettingCard(
                   icon: Icons.business_outlined,
                   label: 'نبذة عن الشركة',
-                  onTap: _showAboutCompanyDialog,
+                  onTap: () => _showAboutCompanyDialog(webProv),
                 ),
                 _buildSettingCard(
                   icon: Icons.design_services_outlined,
                   label: 'الخدمات المقدمة',
-                  onTap: _showServicesDialog,
+                  onTap: () => _showServicesDialog(webProv),
                 ),
                 _buildSettingCard(
                   icon: Icons.article_outlined,
@@ -168,7 +136,7 @@ class _WebsiteSettingsScreenState extends State<WebsiteSettingsScreen> {
                 _buildSettingCard(
                   icon: Icons.subtitles_outlined,
                   label: 'البانر الإعلاني',
-                  onTap: _showAdBannerDialog,
+                  onTap: () => _showAdBannerDialog(webProv),
                 ),
               ],
             );

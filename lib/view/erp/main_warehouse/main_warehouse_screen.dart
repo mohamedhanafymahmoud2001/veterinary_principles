@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../compnanet/barcode_scanner_widgets.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../prov/accounting_provider.dart';
 import '../../../prov/veterinary_provider.dart';
+import '../../../services/lab_export_service.dart';
 import '../erp_shared_widgets.dart';
 
 class MainWarehouseScreen extends StatefulWidget {
@@ -32,239 +36,533 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
     super.dispose();
   }
 
-  void _showAddItemModal(BuildContext context) {
-    final nameCtrl = TextEditingController();
-    final categoryCtrl = TextEditingController(text: 'أدوية بيطرية');
-    final activeCtrl = TextEditingController();
-    final skuCtrl = TextEditingController();
-    final qtyCtrl = TextEditingController(text: '100');
-    final minCtrl = TextEditingController(text: '50');
-    final unitCtrl = TextEditingController(text: 'علبة');
-    final costCtrl = TextEditingController(text: '50.0');
-    final priceCtrl = TextEditingController(text: '75.0');
-    final supplierCtrl = TextEditingController(text: 'محمد خالد أبو السعود');
-    final batchCtrl = TextEditingController(text: 'BATCH-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}');
-    final expiryCtrl = TextEditingController(text: '2028-12-31');
+  static bool _isExpired(String? rawExpiry) =>
+      VeterinaryProvider.isDateExpired(rawExpiry);
+
+  static bool _isExpiringSoon(String? rawExpiry) {
+    if (_isExpired(rawExpiry)) return false;
+    final parsed = DateTime.tryParse((rawExpiry ?? '').trim());
+    if (parsed == null) return false;
+    final days = parsed.difference(DateTime.now()).inDays;
+    return days >= 0 && days <= 90;
+  }
+
+  static String _effectiveStatus(Map<String, dynamic> item) {
+    final qty = SafeCast.toInt(item['mainQty']);
+    if (qty <= 0) return 'غير متوفر';
+    if (_isExpired(item['expiryDate']?.toString())) {
+      return 'منتهي الصلاحية';
+    }
+    if (_isExpiringSoon(item['expiryDate']?.toString())) {
+      return 'منتهي الصلاحية قريباً';
+    }
+    final minLevel = SafeCast.toInt(item['minStockLevel'], 50);
+    if (qty <= minLevel) return 'منخفض';
+    return 'متوفر';
+  }
+
+  void _showItemFormDialog(BuildContext context, {int? editIndex, Map<String, dynamic>? existing}) {
+    final isEdit = editIndex != null && existing != null;
+    final vetProv = context.read<VeterinaryProvider>();
+    final initialSupRaw = existing?['supplier']?.toString().trim() ?? '';
+    final supplierNames = vetProv.suppliersList
+        .where((s) => s['status'] != 'محظور' || (isEdit && (s['name'] ?? '').trim() == initialSupRaw))
+        .map((s) => (s['name'] ?? '').trim())
+        .where((n) => n.isNotEmpty)
+        .toSet()
+        .toList();
+
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final categoryCtrl = TextEditingController(text: existing?['category']?.toString() ?? 'أدوية بيطرية');
+    final activeCtrl = TextEditingController(text: existing?['activeIngredients']?.toString() ?? '');
+    final skuCtrl = TextEditingController(
+      text: existing?['sku']?.toString() ?? UniqueIdGenerator.next('MW'),
+    );
+    final barcodeCtrl = TextEditingController(
+      text: (existing?['barcode'] ?? '').toString().isNotEmpty
+          ? existing!['barcode'].toString()
+          : VeterinaryProvider.generateEan13Barcode('MW-${DateTime.now().millisecondsSinceEpoch}'),
+    );
+    final qtyCtrl = TextEditingController(text: isEdit ? '${SafeCast.toInt(existing['mainQty'])}' : '100');
+    final minCtrl = TextEditingController(text: existing != null ? '${SafeCast.toInt(existing['minStockLevel'], 50)}' : '50');
+    final unitCtrl = TextEditingController(text: existing?['unit']?.toString() ?? 'علبة');
+    final costCtrl = TextEditingController(text: existing != null ? '${SafeCast.toDouble(existing['costPrice'])}' : '50.0');
+    final priceCtrl = TextEditingController(text: existing != null ? '${SafeCast.toDouble(existing['sellingPrice'])}' : '75.0');
+    final batchCtrl = TextEditingController(
+      text: existing?['batchNo']?.toString() ?? UniqueIdGenerator.next('BATCH'),
+    );
+    final expiryCtrl = TextEditingController(
+      text: existing?['expiryDate']?.toString() ?? '${DateTime.now().year + 2}-12-31',
+    );
+    final initialSup = existing?['supplier']?.toString().trim() ?? '';
+    String selectedSupplier = supplierNames.contains(initialSup)
+        ? initialSup
+        : (initialSup.isNotEmpty
+            ? initialSup
+            : (supplierNames.isNotEmpty ? supplierNames.first : 'مورد عام'));
+    if (!supplierNames.contains(selectedSupplier) && selectedSupplier.isNotEmpty) {
+      supplierNames.insert(0, selectedSupplier);
+    }
+    bool postOpeningGl = !isEdit;
+    final formKey = GlobalKey<FormState>();
 
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
+      builder: (ctx) => ErpManagedControllers(
+        controllers: [
+          nameCtrl,
+          categoryCtrl,
+          activeCtrl,
+          skuCtrl,
+          barcodeCtrl,
+          qtyCtrl,
+          minCtrl,
+          unitCtrl,
+          costCtrl,
+          priceCtrl,
+          batchCtrl,
+          expiryCtrl,
+        ],
+        child: StatefulBuilder(
+          builder: (ctx, setDlgState) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(isEdit ? Icons.edit_note_outlined : Icons.add_box_outlined, color: AppColors.primary),
                 ),
-                child: const Icon(Icons.add_box_outlined, color: AppColors.primary),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'إضافة صنف جديد بالمخزن الرئيسي',
-                style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: SizedBox(
-              width: 520,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+                const SizedBox(width: 12),
+                Text(
+                  isEdit ? 'تعديل بيانات الصنف المخزني' : 'إضافة صنف جديد بالمخزن الرئيسي',
+                  style: const TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: TextField(
-                          controller: nameCtrl,
-                          decoration: const InputDecoration(labelText: 'اسم الصنف / الدواء *', border: OutlineInputBorder()),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameCtrl,
+                              decoration: const InputDecoration(labelText: 'اسم الصنف / الدواء *', border: OutlineInputBorder()),
+                              validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: categoryCtrl,
+                              decoration: const InputDecoration(labelText: 'التصنيف *', border: OutlineInputBorder()),
+                              validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: activeCtrl,
+                        decoration: const InputDecoration(labelText: 'المادة الفعالة', border: OutlineInputBorder()),
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: barcodeCtrl,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                          labelText: 'باركود الدواء (EAN-13) *',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            tooltip: 'توليد باركود',
+                            icon: const Icon(Icons.auto_awesome, size: 18),
+                            onPressed: () => setDlgState(() {
+                              barcodeCtrl.text = VeterinaryProvider.generateEan13Barcode(
+                                '${nameCtrl.text}-${skuCtrl.text}-${DateTime.now().millisecond}',
+                              );
+                            }),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: categoryCtrl,
-                          decoration: const InputDecoration(labelText: 'التصنيف', border: OutlineInputBorder()),
-                        ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: skuCtrl,
+                              textDirection: TextDirection.ltr,
+                              decoration: const InputDecoration(labelText: 'كود الصنف (SKU) *', border: OutlineInputBorder()),
+                              validator: (v) {
+                                final clean = (v ?? '').trim();
+                                if (clean.isEmpty) return 'مطلوب';
+                                final dupIdx = vetProv.mainWarehouseInventoryList.indexWhere(
+                                  (e) => (e['sku'] ?? '').toString().trim().toLowerCase() == clean.toLowerCase(),
+                                );
+                                if (dupIdx != -1 && (!isEdit || dupIdx != editIndex)) {
+                                  return 'الكود SKU مستخدم لصنف آخر';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: unitCtrl,
+                              decoration: const InputDecoration(labelText: 'الوحدة (علبة/زجاجة) *', border: OutlineInputBorder()),
+                              validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null,
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          if (!isEdit) ...[
+                            Expanded(
+                              child: TextFormField(
+                                controller: qtyCtrl,
+                                keyboardType: TextInputType.number,
+                                textDirection: TextDirection.ltr,
+                                decoration: const InputDecoration(labelText: 'الكمية بالمخزن الرئيسي *', border: OutlineInputBorder()),
+                                validator: (v) {
+                                  final val = int.tryParse((v ?? '').trim());
+                                  if (val == null || val < 0) return 'أدخل عدداً (>= 0)';
+                                  return null;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            child: TextFormField(
+                              controller: minCtrl,
+                              keyboardType: TextInputType.number,
+                              textDirection: TextDirection.ltr,
+                              decoration: const InputDecoration(labelText: 'حد إعادة الطلب *', border: OutlineInputBorder()),
+                              validator: (v) {
+                                final val = int.tryParse((v ?? '').trim());
+                                if (val == null || val < 0) return 'أدخل عدداً (>= 0)';
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: costCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              textDirection: TextDirection.ltr,
+                              decoration: const InputDecoration(labelText: 'سعر التكلفة (ر.س) *', border: OutlineInputBorder()),
+                              validator: (v) {
+                                final val = double.tryParse((v ?? '').trim());
+                                if (val == null || val < 0) return 'أدخل سعراً صالحاً';
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: priceCtrl,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              textDirection: TextDirection.ltr,
+                              decoration: const InputDecoration(labelText: 'سعر البيع (ر.س) *', border: OutlineInputBorder()),
+                              validator: (v) {
+                                final sell = double.tryParse((v ?? '').trim());
+                                final cost = double.tryParse(costCtrl.text.trim()) ?? 0;
+                                if (sell == null || sell < 0) return 'أدخل سعراً صالحاً';
+                                if (sell < cost) return 'سعر البيع أقل من التكلفة';
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedSupplier,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'المورد الرئيسي', border: OutlineInputBorder()),
+                        items: supplierNames
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setDlgState(() => selectedSupplier = v);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: batchCtrl,
+                              textDirection: TextDirection.ltr,
+                              decoration: const InputDecoration(labelText: 'رقم التشغيلة / الباتش', border: OutlineInputBorder()),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: expiryCtrl,
+                              textDirection: TextDirection.ltr,
+                              decoration: InputDecoration(
+                                labelText: 'تاريخ انتهاء الصلاحية *',
+                                hintText: 'YYYY-MM-DD',
+                                border: const OutlineInputBorder(),
+                                suffixIcon: IconButton(
+                                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                                  onPressed: () async {
+                                    final initDate = DateTime.tryParse(expiryCtrl.text.trim()) ??
+                                        DateTime.now().add(const Duration(days: 365));
+                                    final picked = await showDatePicker(
+                                      context: ctx,
+                                      initialDate: initDate,
+                                      firstDate: DateTime(2024),
+                                      lastDate: DateTime(2036),
+                                    );
+                                    if (picked != null) {
+                                      expiryCtrl.text =
+                                          '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                                    }
+                                  },
+                                ),
+                              ),
+                              validator: (v) {
+                                if (DateTime.tryParse((v ?? '').trim()) == null) {
+                                  return 'تاريخ غير صالح (YYYY-MM-DD)';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!isEdit) ...[
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text(
+                            'ترحيل تكلفة الرصيد الافتتاحي للأستاذ العام',
+                            style: TextStyle(fontFamily: 'TajawalM', fontSize: 12.5),
+                          ),
+                          value: postOpeningGl,
+                          activeThumbColor: AppColors.primary,
+                          onChanged: (v) => setDlgState(() => postOpeningGl = v),
+                        ),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: activeCtrl,
-                    decoration: const InputDecoration(labelText: 'المادة الفعالة', border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: skuCtrl,
-                          decoration: const InputDecoration(labelText: 'كود الصنف (SKU)', border: OutlineInputBorder()),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: unitCtrl,
-                          decoration: const InputDecoration(labelText: 'الوحدة (علبة/زجاجة)', border: OutlineInputBorder()),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: qtyCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'الكمية بالمخزن الرئيسي *', border: OutlineInputBorder()),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: minCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'حد إعادة الطلب', border: OutlineInputBorder()),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: costCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'سعر التكلفة (ر.س)', border: OutlineInputBorder()),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'سعر البيع (ر.س)', border: OutlineInputBorder()),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: supplierCtrl,
-                          decoration: const InputDecoration(labelText: 'المورد الرئيسي', border: OutlineInputBorder()),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: batchCtrl,
-                          decoration: const InputDecoration(labelText: 'رقم التشغيلة / الباتش', border: OutlineInputBorder()),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: expiryCtrl,
-                          decoration: const InputDecoration(labelText: 'تاريخ انتهاء الصلاحية', border: OutlineInputBorder()),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء'),
               ),
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty) return;
-                context.read<VeterinaryProvider>().addMainWarehouseItem(
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () {
+                  if (!(formKey.currentState?.validate() ?? false)) return;
+                  final minLevel = int.tryParse(normalizeAsciiDigits(minCtrl.text)) ?? 50;
+                  final cost = double.tryParse(normalizeAsciiDigits(costCtrl.text)) ?? 0.0;
+                  final selling = double.tryParse(normalizeAsciiDigits(priceCtrl.text)) ?? cost;
+
+                  if (isEdit) {
+                    vetProv.updateMainWarehouseItemDetails(
+                      editIndex,
                       name: nameCtrl.text,
                       category: categoryCtrl.text,
                       activeIngredients: activeCtrl.text,
                       sku: skuCtrl.text,
-                      mainQty: int.tryParse(qtyCtrl.text) ?? 0,
-                      minStockLevel: int.tryParse(minCtrl.text) ?? 50,
+                      barcode: barcodeCtrl.text,
+                      minStockLevel: minLevel,
                       unit: unitCtrl.text,
-                      costPrice: double.tryParse(costCtrl.text) ?? 0.0,
-                      sellingPrice: double.tryParse(priceCtrl.text) ?? 0.0,
-                      supplier: supplierCtrl.text,
+                      costPrice: cost,
+                      sellingPrice: selling,
+                      supplier: selectedSupplier,
                       batchNo: batchCtrl.text,
                       expiryDate: expiryCtrl.text,
                     );
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تمت إضافة الصنف بنجاح في المخزن الرئيسي')),
-                );
-              },
-              child: const Text('إضافة الصنف'),
-            ),
-          ],
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('تم تحديث بيانات الصنف بنجاح'), backgroundColor: Color(0xFF0F6224)),
+                    );
+                    return;
+                  }
+
+                  final qty = int.tryParse(normalizeAsciiDigits(qtyCtrl.text)) ?? 0;
+                  final openingValue = SafeCast.roundMoney(qty * cost);
+                  final accProv = context.read<AccountingProvider>();
+                  if (postOpeningGl && openingValue > 0 && accProv.isPeriodClosed(DateTime.now())) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('الفترة المحاسبية مغلقة — تعذر ترحيل قيد الرصيد الافتتاحي'),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                    return;
+                  }
+
+                  try {
+                    vetProv.addMainWarehouseItem(
+                      name: nameCtrl.text,
+                      category: categoryCtrl.text,
+                      activeIngredients: activeCtrl.text,
+                      sku: skuCtrl.text,
+                      barcode: barcodeCtrl.text,
+                      mainQty: qty,
+                      minStockLevel: minLevel,
+                      unit: unitCtrl.text,
+                      costPrice: cost,
+                      sellingPrice: selling,
+                      supplier: selectedSupplier,
+                      batchNo: batchCtrl.text,
+                      expiryDate: expiryCtrl.text,
+                      postOpeningBalance: (value) {
+                        if (postOpeningGl && value > 0) {
+                          accProv.addInventoryAdjustment(
+                            itemName: nameCtrl.text.trim(),
+                            amount: value,
+                            isShortage: false,
+                            reason: 'رصيد افتتاحي مخزني (${skuCtrl.text.trim()})',
+                            userId: 'أمين المخزن الرئيسي',
+                          );
+                        }
+                      },
+                    );
+                  } on Exception catch (error) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(error.toString().replaceFirst('Exception: ', '')),
+                      backgroundColor: Colors.red,
+                    ));
+                    return;
+                  }
+
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تمت إضافة الصنف بنجاح في المخزن الرئيسي'), backgroundColor: Color(0xFF0F6224)),
+                  );
+                },
+                child: Text(isEdit ? 'حفظ التعديلات' : 'إضافة الصنف'),
+              ),
+            ],
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+
+  void _confirmDeleteItem(BuildContext context, int actualIdx, Map<String, dynamic> item) {
+    final name = (item['name'] ?? '').toString();
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: ErpDeleteDialog(
+          itemName: name,
+          onDelete: () {
+            try {
+              context.read<VeterinaryProvider>().deleteMainWarehouseItem(actualIdx);
+            } on Exception catch (error) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(error.toString().replaceFirst('Exception: ', '')),
+                backgroundColor: Colors.red,
+              ));
+              return;
+            }
+            Navigator.pop(ctx);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('تم حذف الصنف "$name" من المخزن الرئيسي')),
+            );
+          },
         ),
       ),
     );
   }
 
   void _showTransferStockModal(BuildContext context, int itemIndex, Map<String, dynamic> item) {
-    final qtyCtrl = TextEditingController(text: '10');
+    final availableMain = SafeCast.toInt(item['mainQty']);
+    if (availableMain <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لا تتوفر كمية كافية للتحويل في المخزن الرئيسي'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    final qtyCtrl = TextEditingController(text: '${availableMain.clamp(1, 10)}');
+    final formKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.5),
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
+      builder: (ctx) => ErpManagedControllers(
+        controllers: [qtyCtrl],
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: Row(
+          title: const Row(
             children: [
-              const Icon(Icons.swap_horiz, color: AppColors.primary),
-              const SizedBox(width: 8),
+              Icon(Icons.swap_horiz, color: AppColors.primary),
+              SizedBox(width: 8),
               Text(
                 'تحويل كمية إلى مخزون الصيدلية',
-                style: const TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
+                style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ],
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('الصنف: ${item['name']}', style: const TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text('المتوفر بالمركزي: ${item['mainQty']} ${item['unit']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'الكمية المراد تحويلها لصيدلية الفرع',
-                  border: OutlineInputBorder(),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('الصنف: ${item['name']}', style: const TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('المتوفر بالمركزي: $availableMain ${item['unit']}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    labelText: 'الكمية المراد تحويلها لصيدلية الفرع',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) {
+                    final qty = int.tryParse((v ?? '').trim());
+                    if (qty == null || qty <= 0) return 'أدخل كمية صحيحة أكبر من صفر';
+                    if (qty > availableMain) return 'الكمية تتجاوز المتوفر ($availableMain)';
+                    return null;
+                  },
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -277,66 +575,190 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                 foregroundColor: Colors.white,
               ),
               onPressed: () {
-                final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-                if (qty > 0 && qty <= (item['mainQty'] as int)) {
-                  context.read<VeterinaryProvider>().transferStockToPharmacy(itemIndex, qty);
-                  Navigator.pop(ctx);
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                final accProv = context.read<AccountingProvider>();
+                if (accProv.isPeriodClosed(DateTime.now())) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('تم تحويل $qty وحدة إلى مخزن الصيدلية بنجاح')),
+                    const SnackBar(
+                      content: Text('الفترة المحاسبية مغلقة — تعذر تحويل المخزون وترحيل القيد'),
+                      backgroundColor: Colors.red,
+                    ),
                   );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('الكمية غير متاحة في المخزن الرئيسي')),
-                  );
+                  return;
                 }
+                final qty = int.parse(normalizeAsciiDigits(qtyCtrl.text));
+                try {
+                  context.read<VeterinaryProvider>().transferStockToPharmacy(itemIndex, qty, postTransfer: (cost) {
+                    accProv.recordWarehouseTransferEntry(
+                      referenceId: UniqueIdGenerator.next('MW-TRANSFER'),
+                      summary: '${item['name']} ($qty ${item['unit']})',
+                      totalCost: cost,
+                      createdBy: 'أمين المخزن الرئيسي',
+                    );
+                  });
+                } on Exception catch (error) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(error.toString().replaceFirst('Exception: ', '')),
+                    backgroundColor: Colors.red,
+                  ));
+                  return;
+                }
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('تم تحويل $qty وحدة إلى مخزن الصيدلية وترحيل حركة التكلفة بنجاح'), backgroundColor: const Color(0xFF0F6224)),
+                );
               },
               child: const Text('تأكيد التحويل'),
             ),
           ],
+          ),
         ),
       ),
     );
   }
 
   void _showEditQtyModal(BuildContext context, int itemIndex, Map<String, dynamic> item) {
-    final qtyCtrl = TextEditingController(text: item['mainQty'].toString());
+    final currentQty = SafeCast.toInt(item['mainQty']);
+    final qtyCtrl = TextEditingController(text: currentQty.toString());
+    final reasonCtrl = TextEditingController(text: 'تسوية جرد فعلي بالمخزن الرئيسي');
+    final formKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
+      builder: (ctx) => ErpManagedControllers(
+        controllers: [qtyCtrl, reasonCtrl],
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('تحديث الكمية بالمخزن الرئيسي', style: TextStyle(fontFamily: 'TajawalM', fontSize: 16)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('الصنف: ${item['name']}'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'الكمية الجديدة بالمخزن الرئيسي', border: OutlineInputBorder()),
-              ),
-            ],
+          title: const Text('تحديث الكمية بالمخزن الرئيسي', style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold)),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('الصنف: ${item['name']}', style: const TextStyle(fontFamily: 'TajawalM')),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(labelText: 'الكمية الجديدة بالمخزن الرئيسي', border: OutlineInputBorder()),
+                  validator: (v) {
+                    final val = int.tryParse((v ?? '').trim());
+                    if (val == null || val < 0) return 'أدخل كمية صحيحة (>= 0)';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(labelText: 'سبب التسوية', border: OutlineInputBorder()),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'أدخل السبب' : null,
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
               onPressed: () {
-                final newQty = int.tryParse(qtyCtrl.text.trim());
-                if (newQty != null) {
-                  context.read<VeterinaryProvider>().updateMainWarehouseQty(itemIndex, newQty);
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                final newQty = int.parse(normalizeAsciiDigits(qtyCtrl.text));
+                final accProv = context.read<AccountingProvider>();
+                if (accProv.isPeriodClosed(DateTime.now()) && newQty != currentQty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('الفترة المحاسبية مغلقة — تعذر تعديل الجرد وترحيل القيد'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+                try {
+                  context.read<VeterinaryProvider>().updateMainWarehouseQty(itemIndex, newQty, postAdjustment: (adjustment) {
+                    final cost = SafeCast.toDouble(adjustment['costAmount']);
+                    if (cost > 0) {
+                      accProv.addInventoryAdjustment(
+                        itemName: adjustment['itemName'] as String,
+                        amount: cost,
+                        isShortage: adjustment['isShortage'] as bool,
+                        reason: '${reasonCtrl.text.trim()} (${adjustment['deltaQty']} وحدة)',
+                        userId: 'مسؤول المخزن الرئيسي',
+                      );
+                    }
+                  });
+                } on Exception catch (error) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(error.toString().replaceFirst('Exception: ', '')),
+                    backgroundColor: Colors.red,
+                  ));
+                  return;
                 }
                 Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم تحديث الكمية وترحيل القيد الجردي بنجاح'), backgroundColor: Color(0xFF0F6224)),
+                );
               },
               child: const Text('حفظ'),
             ),
           ],
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _exportInventoryPdf(BuildContext context, List<Map<String, dynamic>> items) async {
+    try {
+      final nowStr = DateTime.now().toIso8601String().split('T').first;
+      final totalVal = items.fold<double>(
+        0.0,
+        (s, it) => s + SafeCast.toInt(it['mainQty']) * SafeCast.toDouble(it['costPrice']),
+      );
+      final path = await LabExportService.exportOfficialDocumentHtml(
+        filePrefix: 'main_warehouse_stock_$nowStr',
+        docTitle: 'تقرير جرد المخزن الرئيسي',
+        bannerTitle: 'تقرير جرد وتقييم المخزن الرئيسي المركزي - Main Warehouse Inventory Report',
+        docNumber: 'MW-$nowStr',
+        rightColumnPairs: [
+          MapEntry('عدد الأصناف', '${items.length}'),
+          MapEntry('تاريخ الجرد', nowStr),
+        ],
+        leftColumnPairs: [
+          MapEntry('إجمالي قيمة التكلفة', '${totalVal.toStringAsFixed(2)} ر.س'),
+          const MapEntry('المستودع', 'المخزن الرئيسي المركزي'),
+        ],
+        sections: [
+          OfficialDocumentSection(
+            title: 'قائمة الأصناف والأرصدة',
+            headers: const ['SKU', 'الصنف', 'الكمية', 'الوحدة', 'التكلفة', 'الصلاحية', 'الحالة'],
+            rows: items
+                .map((it) => [
+                      (it['sku'] ?? '-').toString(),
+                      (it['name'] ?? '-').toString(),
+                      '${SafeCast.toInt(it['mainQty'])}',
+                      (it['unit'] ?? '-').toString(),
+                      '${SafeCast.toDouble(it['costPrice']).toStringAsFixed(2)} ر.س',
+                      (it['expiryDate'] ?? '-').toString(),
+                      _effectiveStatus(it),
+                    ])
+                .toList(),
+          ),
+        ],
+        directorLabel: 'أمين المخزن الرئيسي',
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم تصدير تقرير الجرد بنجاح: $path'), backgroundColor: const Color(0xFF0F6224)),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تصدير التقرير: $e'), backgroundColor: Colors.red),
+      );
+    }
   }
 
   @override
@@ -350,25 +772,33 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
     // Filtered inventory
     final filtered = inventory.where((item) {
       final q = _searchQuery.toLowerCase();
-      final nameMatches = item['name'].toString().toLowerCase().contains(q) ||
+      final nameMatches = q.isEmpty ||
+          item['name'].toString().toLowerCase().contains(q) ||
           item['sku'].toString().toLowerCase().contains(q) ||
+          (item['barcode'] ?? '').toString().toLowerCase().contains(q) ||
           item['activeIngredients'].toString().toLowerCase().contains(q);
       final catMatches = _selectedCategory == 'الكل' || item['category'] == _selectedCategory;
-      final statusMatches = _selectedStatusFilter == 'الكل' || item['status'] == _selectedStatusFilter;
+      final effStatus = _effectiveStatus(item);
+      final statusMatches = _selectedStatusFilter == 'الكل' || effStatus == _selectedStatusFilter;
 
       return nameMatches && catMatches && statusMatches;
     }).toList();
 
     // Stats calculations
+    final lowStockItems = provider.lowStockMainWarehouseItems;
     int totalItems = inventory.length;
-    int totalUnits = inventory.fold(0, (sum, item) => sum + (item['mainQty'] as int));
-    double totalValuation = inventory.fold(0.0, (sum, item) => sum + ((item['mainQty'] as int) * (item['costPrice'] as double)));
-    int lowStockCount = inventory.where((i) => i['status'] == 'منخفض' || i['status'] == 'غير متوفر').length;
-    int expiringCount = inventory.where((i) => i['status'] == 'منتهي الصلاحية قريباً').length;
+    int totalUnits = inventory.fold(0, (sum, item) => sum + SafeCast.toInt(item['mainQty']));
+    double totalValuation = inventory.fold(
+      0.0,
+      (sum, item) => sum + (SafeCast.toInt(item['mainQty']) * SafeCast.toDouble(item['costPrice'])),
+    );
+    int lowStockCount = lowStockItems.length;
+    int expiringCount = inventory.where((i) => _isExpiringSoon(i['expiryDate']?.toString())).length;
 
     // Pagination
-    final totalPages = (filtered.length / _perPage).ceil().clamp(1, 99);
-    final startIdx = (_currentPage - 1) * _perPage;
+    final totalPages = filtered.isEmpty ? 1 : (filtered.length / _perPage).ceil();
+    final safePage = _currentPage.clamp(1, totalPages);
+    final startIdx = (safePage - 1) * _perPage;
     final endIdx = (startIdx + _perPage).clamp(0, filtered.length);
     final pagedItems = startIdx < filtered.length ? filtered.sublist(startIdx, endIdx) : <Map<String, dynamic>>[];
 
@@ -380,33 +810,52 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
           children: [
             // Top Header Bar
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               color: Colors.white,
-              child: Row(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 10,
                 children: [
                   const ErpBreadcrumb(items: ['المخزن الرئيسي', 'إدارة المخزن الرئيسي']),
-                  const Spacer(),
-                  ElevatedButton.icon(
-                    onPressed: () => _showAddItemModal(context),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('إضافة صنف للمخزن', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: widget.onNavigateToPurchaseRequisition,
-                    icon: const Icon(Icons.add_shopping_cart, size: 18, color: AppColors.primary),
-                    label: const Text('طلب شراء من مورد', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13, color: AppColors.primary)),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: AppColors.primary),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _exportInventoryPdf(context, filtered),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18, color: Color(0xFF800020)),
+                        label: const Text('تصدير الجرد PDF', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13, color: Color(0xFF800020))),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Color(0xFF800020)),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () => _showItemFormDialog(context),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('إضافة صنف للمخزن', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: widget.onNavigateToPurchaseRequisition,
+                        icon: const Icon(Icons.add_shopping_cart, size: 18, color: AppColors.primary),
+                        label: const Text('طلب شراء من مورد', style: TextStyle(fontFamily: 'TajawalM', fontSize: 13, color: AppColors.primary)),
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: AppColors.primary),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -465,7 +914,58 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                       },
                     ),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
+
+                    if (lowStockItems.isNotEmpty) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.red.shade300),
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth > 290 ? constraints.maxWidth - 230 : constraints.maxWidth,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.notifications_active_rounded, color: Colors.red.shade700, size: 22),
+                                    const SizedBox(width: 10),
+                                    Flexible(
+                                      child: Text(
+                                        'إشعار حد المخزون الأدنى للمخزن الرئيسي: ${lowStockItems.length} أصناف (${lowStockItems.map((e) => e['name']).join('، ')}) وصلت للحد الأدنى — يجب شراؤها من الموردين.',
+                                        style: TextStyle(fontFamily: 'TajawalM', fontSize: 12.5, color: Colors.red.shade900),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ElevatedButton.icon(
+                                onPressed: widget.onNavigateToPurchaseRequisition,
+                                icon: const Icon(Icons.add_shopping_cart, size: 16),
+                                label: const Text('إنشاء طلب شراء من الموردين', style: TextStyle(fontFamily: 'TajawalM', fontSize: 12)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF800020),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Controls Header (Search, Filters, Transfer Action)
                     Container(
@@ -483,11 +983,14 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                       ),
                       child: Column(
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               // Search input
-                              Expanded(
-                                flex: 3,
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 220, maxWidth: 440),
                                 child: Container(
                                   height: 40,
                                   decoration: BoxDecoration(
@@ -497,23 +1000,38 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                   ),
                                   child: TextField(
                                     controller: _searchCtrl,
-                                    onChanged: (v) => setState(() => _searchQuery = v),
+                                    onChanged: (v) => setState(() {
+                                      _searchQuery = v;
+                                      _currentPage = 1;
+                                    }),
                                     style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13),
-                                    decoration: const InputDecoration(
+                                    decoration: InputDecoration(
                                       hintText: 'بحث باسم الدواء، الكود SKU، أو المادة الفعالة...',
-                                      hintStyle: TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
-                                      prefixIcon: Icon(Icons.search, size: 20, color: AppColors.textGray),
+                                      hintStyle: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
+                                      prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.textGray),
+                                      suffixIcon: _searchQuery.isNotEmpty
+                                          ? IconButton(
+                                              icon: const Icon(Icons.close, size: 16),
+                                              onPressed: () {
+                                                _searchCtrl.clear();
+                                                setState(() {
+                                                  _searchQuery = '';
+                                                  _currentPage = 1;
+                                                });
+                                              },
+                                            )
+                                          : null,
                                       border: InputBorder.none,
-                                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                                     ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 12),
 
                               // Category Filter
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
+                                width: 220,
                                 height: 40,
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -522,22 +1040,28 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                 ),
                                 child: DropdownButtonHideUnderline(
                                   child: DropdownButton<String>(
-                                    value: _selectedCategory,
-                                    style: const TextStyle(fontFamily: 'TajawalM', fontSize: 13, color: AppColors.textDark),
+                                    value: categories.contains(_selectedCategory) ? _selectedCategory : 'الكل',
+                                    isExpanded: true,
+                                    style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12.5, color: AppColors.textDark),
                                     items: categories
-                                        .map((c) => DropdownMenuItem(value: c, child: Text('التصنيف: $c')))
+                                        .map((c) => DropdownMenuItem(value: c, child: Text('التصنيف: $c', maxLines: 1, overflow: TextOverflow.ellipsis)))
                                         .toList(),
                                     onChanged: (val) {
-                                      if (val != null) setState(() => _selectedCategory = val);
+                                      if (val != null) {
+                                        setState(() {
+                                          _selectedCategory = val;
+                                          _currentPage = 1;
+                                        });
+                                      }
                                     },
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 12),
 
                               // Status Filter
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 12),
+                                width: 210,
                                 height: 40,
                                 decoration: BoxDecoration(
                                   color: Colors.white,
@@ -547,16 +1071,22 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                 child: DropdownButtonHideUnderline(
                                   child: DropdownButton<String>(
                                     value: _selectedStatusFilter,
-                                    style: const TextStyle(fontFamily: 'TajawalM', fontSize: 13, color: AppColors.textDark),
+                                    isExpanded: true,
+                                    style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12.5, color: AppColors.textDark),
                                     items: const [
-                                      DropdownMenuItem(value: 'الكل', child: Text('الحالة: الكل')),
-                                      DropdownMenuItem(value: 'متوفر', child: Text('الحالة: متوفر')),
-                                      DropdownMenuItem(value: 'منخفض', child: Text('الحالة: منخفض')),
-                                      DropdownMenuItem(value: 'غير متوفر', child: Text('الحالة: غير متوفر')),
-                                      DropdownMenuItem(value: 'منتهي الصلاحية قريباً', child: Text('الحالة: موشك على الانتهاء')),
+                                      DropdownMenuItem(value: 'الكل', child: Text('الحالة: الكل', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      DropdownMenuItem(value: 'متوفر', child: Text('الحالة: متوفر', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      DropdownMenuItem(value: 'منخفض', child: Text('الحالة: منخفض', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      DropdownMenuItem(value: 'غير متوفر', child: Text('الحالة: غير متوفر', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                                      DropdownMenuItem(value: 'منتهي الصلاحية قريباً', child: Text('الحالة: موشك على الانتهاء', maxLines: 1, overflow: TextOverflow.ellipsis)),
                                     ],
                                     onChanged: (val) {
-                                      if (val != null) setState(() => _selectedStatusFilter = val);
+                                      if (val != null) {
+                                        setState(() {
+                                          _selectedStatusFilter = val;
+                                          _currentPage = 1;
+                                        });
+                                      }
                                     },
                                   ),
                                 ),
@@ -587,7 +1117,7 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                           SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: ConstrainedBox(
-                              constraints: BoxConstraints(minWidth: MediaQuery.of(context).size.width - 300),
+                              constraints: const BoxConstraints(minWidth: 1100),
                               child: DataTable(
                                 headingRowColor: WidgetStateProperty.all(const Color(0xFFF9FAFB)),
                                 headingRowHeight: 48,
@@ -610,16 +1140,26 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                   return DataRow(
                                     cells: [
                                       DataCell(
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFEFF6FF),
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            item['sku'],
-                                            style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: Color(0xFF1D4ED8)),
-                                          ),
+                                        Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: const Color(0xFFEFF6FF),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                item['sku'] ?? '-',
+                                                style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: Color(0xFF1D4ED8)),
+                                              ),
+                                            ),
+                                            if ((item['barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                                              const SizedBox(height: 3),
+                                              BarcodeBadgeWidget(barcode: item['barcode'].toString(), compact: true),
+                                            ],
+                                          ],
                                         ),
                                       ),
                                       DataCell(
@@ -640,20 +1180,51 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                       ),
                                       DataCell(Text(item['category'], style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12))),
                                       DataCell(
-                                        Row(
-                                          children: [
-                                            Text(
-                                              '${item['mainQty']} ',
-                                              style: TextStyle(
-                                                fontFamily: 'TajawalM',
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.bold,
-                                                color: (item['mainQty'] as int) < (item['minStockLevel'] as int) ? Colors.red : AppColors.textDark,
-                                              ),
+                                        Builder(builder: (_) {
+                                          final qty = (item['mainQty'] as num).toInt();
+                                          final minLvl = (item['minStockLevel'] as num?)?.toInt() ?? 50;
+                                          final ratio = minLvl <= 0 ? 1.0 : (qty / (minLvl * 2)).clamp(0.0, 1.0);
+                                          final isLow = qty <= minLvl;
+                                          return SizedBox(
+                                            width: 125,
+                                            child: Column(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Text(
+                                                      '$qty ',
+                                                      style: TextStyle(
+                                                        fontFamily: 'TajawalM',
+                                                        fontSize: 13.5,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: isLow ? Colors.red : AppColors.textDark,
+                                                      ),
+                                                    ),
+                                                    Flexible(
+                                                      child: Text(
+                                                        item['unit'],
+                                                        style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 4),
+                                                ClipRRect(
+                                                  borderRadius: BorderRadius.circular(3),
+                                                  child: LinearProgressIndicator(
+                                                    value: ratio,
+                                                    minHeight: 4,
+                                                    backgroundColor: Colors.grey.shade200,
+                                                    color: qty <= 0 ? Colors.red.shade900 : (isLow ? Colors.red : Colors.green),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                            Text(item['unit'], style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray)),
-                                          ],
-                                        ),
+                                          );
+                                        }),
                                       ),
                                       DataCell(Text('${item['minStockLevel']} ${item['unit']}', style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12))),
                                       DataCell(
@@ -677,7 +1248,7 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                           ],
                                         ),
                                       ),
-                                      DataCell(_buildStatusBadge(item['status'])),
+                                      DataCell(_buildStatusBadge(_effectiveStatus(item))),
                                       DataCell(
                                         Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -690,10 +1261,24 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                                               ),
                                             ),
                                             Tooltip(
-                                              message: 'تعديل الكمية بالمخزن',
+                                              message: 'تسوية الكمية بالمخزن',
                                               child: IconButton(
-                                                icon: const Icon(Icons.edit_outlined, color: Colors.blue, size: 20),
+                                                icon: const Icon(Icons.inventory_2_outlined, color: Colors.blue, size: 20),
                                                 onPressed: () => _showEditQtyModal(context, actualIdx, item),
+                                              ),
+                                            ),
+                                            Tooltip(
+                                              message: 'تعديل بيانات الصنف',
+                                              child: IconButton(
+                                                icon: const Icon(Icons.edit_outlined, color: Color(0xFF0F6224), size: 20),
+                                                onPressed: () => _showItemFormDialog(context, editIndex: actualIdx, existing: item),
+                                              ),
+                                            ),
+                                            Tooltip(
+                                              message: 'حذف الصنف',
+                                              child: IconButton(
+                                                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                                onPressed: () => _confirmDeleteItem(context, actualIdx, item),
                                               ),
                                             ),
                                           ],
@@ -709,38 +1294,46 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
                           // Pagination Footer
                           Padding(
                             padding: const EdgeInsets.all(16.0),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 12,
+                              runSpacing: 8,
                               children: [
                                 Text(
-                                  'عرض ${startIdx + 1} إلى $endIdx من إجمالي ${filtered.length} صنف',
+                                  filtered.isEmpty
+                                      ? 'لا توجد أصناف مطابقة للبحث'
+                                      : 'عرض ${startIdx + 1} إلى $endIdx من إجمالي ${filtered.length} صنف',
                                   style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
                                 ),
-                                Row(
-                                  children: List.generate(totalPages, (index) {
-                                    final pageNum = index + 1;
-                                    final isSelected = pageNum == _currentPage;
-                                    return GestureDetector(
-                                      onTap: () => setState(() => _currentPage = pageNum),
-                                      child: Container(
-                                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                        decoration: BoxDecoration(
-                                          color: isSelected ? AppColors.primary : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: isSelected ? AppColors.primary : Colors.grey.shade300),
-                                        ),
-                                        child: Text(
-                                          '$pageNum',
-                                          style: TextStyle(
-                                            fontFamily: 'TajawalM',
-                                            fontSize: 12,
-                                            color: isSelected ? Colors.white : AppColors.textDark,
+                                SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: List.generate(totalPages, (index) {
+                                      final pageNum = index + 1;
+                                      final isSelected = pageNum == safePage;
+                                      return GestureDetector(
+                                        onTap: () => setState(() => _currentPage = pageNum),
+                                        child: Container(
+                                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: isSelected ? AppColors.primary : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(6),
+                                            border: Border.all(color: isSelected ? AppColors.primary : Colors.grey.shade300),
+                                          ),
+                                          child: Text(
+                                            '$pageNum',
+                                            style: TextStyle(
+                                              fontFamily: 'TajawalM',
+                                              fontSize: 12,
+                                              color: isSelected ? Colors.white : AppColors.textDark,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  }),
+                                      );
+                                    }),
+                                  ),
                                 ),
                               ],
                             ),
@@ -831,6 +1424,7 @@ class _MainWarehouseScreenState extends State<MainWarehouseScreen> {
         fg = const Color(0xFFE65100);
         break;
       case 'غير متوفر':
+      case 'منتهي الصلاحية':
         bg = const Color(0xFFFFEBEE);
         fg = const Color(0xFFC62828);
         break;

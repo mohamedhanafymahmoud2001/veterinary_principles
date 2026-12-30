@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
+
+import '../erp_shared_widgets.dart';
 
 class SocialMediaScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -13,46 +17,21 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = '';
 
-  final List<Map<String, String>> _contacts = [
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'role': 'مدير عام فرع جدة',
-      'phone': '+20 182763542',
-    },
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'role': 'مدير عام فرع جدة',
-      'phone': '+20 182763542',
-    },
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'role': 'مدير عام فرع جدة',
-      'phone': '+20 182763542',
-    },
-  ];
-
-  List<Map<String, String>> get _filtered => _contacts
-      .where((c) =>
-          c['name']!.contains(_searchQuery) ||
-          c['phone']!.contains(_searchQuery) ||
-          c['role']!.contains(_searchQuery))
-      .toList();
-
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  void _showAddDialog() {
-    _showFormDialog(null, null);
+  void _showAddDialog(WebsiteSettingsProvider webProv) {
+    _showFormDialog(webProv, null, null);
   }
 
-  void _showEditDialog(int index) {
-    _showFormDialog(_contacts[index], index);
+  void _showEditDialog(WebsiteSettingsProvider webProv, Map<String, String> contact, int index) {
+    _showFormDialog(webProv, contact, index);
   }
 
-  void _showFormDialog(Map<String, String>? contact, int? index) {
+  void _showFormDialog(WebsiteSettingsProvider webProv, Map<String, String>? contact, int? index) {
     final isEdit = contact != null;
     final nameCtrl = TextEditingController(text: contact?['name'] ?? '');
     final roleCtrl = TextEditingController(text: contact?['role'] ?? '');
@@ -61,7 +40,7 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => Directionality(
+      builder: (ctx) => ErpManagedControllers(controllers: [nameCtrl, roleCtrl, phoneCtrl], child: Directionality(
         textDirection: TextDirection.rtl,
         child: Dialog(
           backgroundColor: Colors.white,
@@ -100,21 +79,20 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
                       ElevatedButton(
                         onPressed: () {
                           if (nameCtrl.text.trim().isEmpty) return;
-                          setState(() {
-                            if (isEdit) {
-                              _contacts[index!] = {
-                                'name': nameCtrl.text.trim(),
-                                'role': roleCtrl.text.trim(),
-                                'phone': phoneCtrl.text.trim(),
-                              };
-                            } else {
-                              _contacts.add({
-                                'name': nameCtrl.text.trim(),
-                                'role': roleCtrl.text.trim(),
-                                'phone': phoneCtrl.text.trim(),
-                              });
-                            }
-                          });
+                          if (isEdit) {
+                            webProv.updateContact(
+                              index!,
+                              name: nameCtrl.text.trim(),
+                              role: roleCtrl.text.trim(),
+                              phone: phoneCtrl.text.trim(),
+                            );
+                          } else {
+                            webProv.addContact(
+                              name: nameCtrl.text.trim(),
+                              role: roleCtrl.text.trim(),
+                              phone: phoneCtrl.text.trim(),
+                            );
+                          }
                           Navigator.of(ctx).pop();
                         },
                         style: ElevatedButton.styleFrom(
@@ -158,11 +136,11 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
-  void _showDeleteDialog(int index) {
+  void _showDeleteDialog(WebsiteSettingsProvider webProv, Map<String, String> item, int index) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
@@ -174,7 +152,7 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
           title: const Text('تأكيد الحذف',
               style: TextStyle(fontFamily: 'TajawalM', fontSize: 15, fontWeight: FontWeight.bold)),
           content: Text(
-            'هل أنت متأكد من حذف "${_contacts[index]['name']}"؟',
+            'هل أنت متأكد من حذف "${item['name']}"؟',
             style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: Colors.red[800]),
           ),
           actions: [
@@ -185,7 +163,7 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                setState(() => _contacts.removeAt(index));
+                webProv.deleteContact(index);
                 Navigator.of(ctx).pop();
               },
               style: ElevatedButton.styleFrom(
@@ -244,7 +222,15 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filtered;
+    final webProv = context.watch<WebsiteSettingsProvider>();
+    final allContacts = webProv.contacts;
+    final filteredIndices = <int>[
+      for (int i = 0; i < allContacts.length; i++)
+        if ((allContacts[i]['name'] ?? '').contains(_searchQuery) ||
+            (allContacts[i]['role'] ?? '').contains(_searchQuery) ||
+            (allContacts[i]['phone'] ?? '').contains(_searchQuery))
+          i,
+    ];
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -303,7 +289,7 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
             child: Row(
               children: [
                 ElevatedButton.icon(
-                  onPressed: _showAddDialog,
+                  onPressed: () => _showAddDialog(webProv),
                   icon: const Icon(Icons.add, size: 16, color: Colors.white),
                   label: const Text(
                     'إضافة جديد',
@@ -328,7 +314,7 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
 
           // Cards Grid
           Expanded(
-            child: filtered.isEmpty
+            child: filteredIndices.isEmpty
                 ? const Center(
                     child: Text(
                       'لا توجد نتائج',
@@ -343,17 +329,16 @@ class _SocialMediaScreenState extends State<SocialMediaScreen> {
                     child: Wrap(
                       spacing: 14,
                       runSpacing: 14,
-                      children: List.generate(filtered.length, (i) {
-                        final c = filtered[i];
-                        final realIndex = _contacts.indexOf(c);
+                      children: filteredIndices.map((realIndex) {
+                        final c = allContacts[realIndex];
                         return _ContactCard(
                           name: c['name'] ?? '',
                           role: c['role'] ?? '',
                           phone: c['phone'] ?? '',
-                          onEdit: () => _showEditDialog(realIndex),
-                          onDelete: () => _showDeleteDialog(realIndex),
+                          onEdit: () => _showEditDialog(webProv, c, realIndex),
+                          onDelete: () => _showDeleteDialog(webProv, c, realIndex),
                         );
-                      }),
+                      }).toList(),
                     ),
                   ),
           ),

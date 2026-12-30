@@ -29,26 +29,32 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
 
   void _submitReset(BuildContext context, AuthProvider provider) async {
     if (_formKey.currentState!.validate()) {
+      provider.clearError();
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
+      final successMsg = context.translate('snack_password_reset_success');
       bool success = await provider.resetPassword(
         _passwordController.text,
         _confirmPasswordController.text,
       );
-      if (success && mounted) {
+      if (!mounted) return;
+      if (success) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              context.translate('snack_password_reset_success'),
+              successMsg,
               textAlign: TextAlign.center,
               style: const TextStyle(fontFamily: 'TajawalM'),
             ),
             backgroundColor: AppColors.primary,
           ),
         );
-        navigator.pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const Login()),
-          (route) => false,
+        navigator.pushNamedAndRemoveUntil('/home', (route) => false);
+        navigator.push(MaterialPageRoute(builder: (_) => const Login()));
+      } else {
+        showAuthErrorSnackBar(
+          this.context,
+          provider.lastError ?? 'تعذر إعادة تعيين كلمة المرور',
         );
       }
     }
@@ -109,10 +115,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 ),
               ),
               validator: (value) {
-                if (value == null || value.isEmpty) {
+                if (value == null || value.trim().isEmpty) {
                   return context.translate('val_enter_new_password');
                 }
-                if (value.length < 6) {
+                if (value.trim().length < 6) {
                   return context.translate('val_password_length');
                 }
                 return null;
@@ -149,6 +155,11 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
               },
             ),
             const SizedBox(height: 60),
+
+            AuthErrorBanner(
+              errorMessage: authProvider.lastError,
+              onDismiss: authProvider.clearError,
+            ),
 
             // Submit Button
             Center(

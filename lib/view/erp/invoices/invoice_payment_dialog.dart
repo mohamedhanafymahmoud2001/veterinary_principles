@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/accounting_provider.dart';
+import '../../../prov/auth_provider.dart';
+import '../../../prov/financial_provider.dart';
+import '../../../prov/lab_provider.dart';
 import '../../../prov/veterinary_provider.dart';
+import '../../../services/invoice_settlement_service.dart';
 
 class InvoicePaymentDialog extends StatefulWidget {
   final Map<String, dynamic> invoice;
@@ -22,6 +27,7 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
 
   String _selectedMethod = 'كاش';
   double _changeToReturn = 0.0;
+  DateTime? _deferredDueDate;
 
   final List<Map<String, dynamic>> _methods = [
     {'name': 'كاش', 'icon': Icons.payments_outlined, 'color': Colors.green},
@@ -61,44 +67,51 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
   void _submitPayment() {
     if (!_formKey.currentState!.validate()) return;
 
-    final payAmount = double.tryParse(_payAmountController.text) ?? 0.0;
-    if (payAmount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى إدخال مبلغ تحصيل أكبر من صفر'), backgroundColor: Colors.red),
+    final amount = double.parse(_payAmountController.text.trim());
+    final bankReference = _bankRefController.text.trim();
+    final notes = [
+      if (_selectedMethod == 'تحويل بنكي' && bankReference.isNotEmpty)
+        'رقم المرجع البنكي: $bankReference',
+      if (_notesController.text.trim().isNotEmpty) _notesController.text.trim(),
+    ].join(' | ');
+
+    final invoiceId = widget.invoice['id'].toString();
+    final veterinary = context.read<VeterinaryProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final double paid;
+    try {
+      paid = InvoiceSettlementService(
+        auth: context.read<AuthProvider>(),
+        veterinary: veterinary,
+        accounting: context.read<AccountingProvider>(),
+        financial: context.read<FinancialProvider>(),
+        lab: context.read<LabProvider>(),
+      ).collect(
+        invoiceId: invoiceId,
+        amount: amount,
+        method: _selectedMethod,
+        notes: notes,
+        dueDate: _deferredDueDate,
       );
+    } on Exception catch (error) {
+      final live = veterinary.findInvoiceById(invoiceId);
+      setState(() {
+        _remainingAmount = (live?['remainingAmount'] as num?)?.toDouble() ?? 0.0;
+      });
+      messenger.showSnackBar(SnackBar(
+        content: Text(error.toString().replaceFirst('Exception: ', '')),
+        backgroundColor: Colors.red,
+      ));
       return;
     }
-
-    if (payAmount > _remainingAmount) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('مبلغ التحصيل (${payAmount.toStringAsFixed(2)}) أكبر من المبلغ المتبقي (${_remainingAmount.toStringAsFixed(2)})'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    String notes = _notesController.text.trim();
-    if (_selectedMethod == 'تحويل بنكي' && _bankRefController.text.trim().isNotEmpty) {
-      notes = 'رقم المرجع البنكي: ${_bankRefController.text.trim()} | $notes';
-    }
-
-    final provider = Provider.of<VeterinaryProvider>(context, listen: false);
-    provider.collectInvoicePayment(
-      widget.invoice['id'],
-      payAmount,
-      _selectedMethod,
-      notes: notes,
-    );
 
     Navigator.of(context).pop(true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('تم تحصيل مبلغ ${payAmount.toStringAsFixed(2)} ر.س للفاتورة ${widget.invoice['id']} بنجاح'),
-        backgroundColor: Colors.green,
-      ),
-    );
+    messenger.showSnackBar(SnackBar(
+      content: Text(paid == 0
+          ? 'تم تأجيل سداد الفاتورة $invoiceId'
+          : 'تم ترحيل تحصيل ${paid.toStringAsFixed(2)} ر.س للفاتورة $invoiceId'),
+      backgroundColor: paid == 0 ? const Color(0xFF1E3A8A) : Colors.green,
+    ));
   }
 
   @override
@@ -110,54 +123,63 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: 520,
+        constraints: const BoxConstraints(maxWidth: 520),
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Dialog Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(Icons.point_of_sale_rounded, color: AppColors.primary, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Dialog Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
                         children: [
-                          const Text(
-                            'تحصيل وسداد فاتورة',
-                            style: TextStyle(
-                              fontFamily: 'TajawalM',
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textDark,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            child: const Icon(Icons.point_of_sale_rounded, color: AppColors.primary, size: 22),
                           ),
-                          Text(
-                            'فاتورة رقم: $invoiceId | العميل: $clientName',
-                            style: const TextStyle(
-                              fontFamily: 'TajawalR',
-                              fontSize: 11.5,
-                              color: AppColors.textGray,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'تحصيل وسداد فاتورة',
+                                  style: TextStyle(
+                                    fontFamily: 'TajawalM',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textDark,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  'فاتورة رقم: $invoiceId | العميل: $clientName',
+                                  style: const TextStyle(
+                                    fontFamily: 'TajawalR',
+                                    fontSize: 11.5,
+                                    color: AppColors.textGray,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                  IconButton(
+                    ),
+                    IconButton(
                     icon: const Icon(Icons.close, color: Colors.grey),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
@@ -219,7 +241,12 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
                   final color = method['color'] as Color;
                   return Expanded(
                     child: GestureDetector(
-                      onTap: () => setState(() => _selectedMethod = method['name']),
+                      onTap: () => setState(() {
+                        _selectedMethod = method['name'];
+                        if (_selectedMethod == 'آجل') {
+                          _payAmountController.text = '0.00';
+                        }
+                      }),
                       child: Container(
                         margin: const EdgeInsets.symmetric(horizontal: 3),
                         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -272,7 +299,10 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
                       onChanged: (_) => _calculateCashChange(),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'يرجى إدخال المبلغ';
-                        if (double.tryParse(val) == null) return 'قيمة غير صحيحة';
+                        final parsed = double.tryParse(val.trim());
+                        if (parsed == null || parsed < 0 || !parsed.isFinite) {
+                          return 'قيمة غير صحيحة';
+                        }
                         return null;
                       },
                     ),
@@ -310,6 +340,17 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         ),
+                        validator: (value) {
+                          final cash = double.tryParse(value?.trim() ?? '');
+                          if (cash == null || !cash.isFinite || cash < 0) {
+                            return 'أدخل مبلغاً نقدياً صالحاً';
+                          }
+                          final charge = double.tryParse(_payAmountController.text.trim());
+                          if (charge != null && cash < charge) {
+                            return 'المبلغ المستلم أقل من المطلوب';
+                          }
+                          return null;
+                        },
                         onChanged: (_) => _calculateCashChange(),
                       ),
                     ),
@@ -333,6 +374,60 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+              ] else if (_selectedMethod == 'آجل') ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'السداد في أيام أخرى (مناسب للعمليات الممتدة مثل الولادة): يمكنك تسجيل 0 أو دفعة مقدمة الآن واستكمال الباقي لاحقاً على نفس الفاتورة.',
+                        style: TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: Color(0xFF1E3A8A)),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              _payAmountController.text = '0';
+                              _calculateCashChange();
+                            },
+                            icon: const Icon(Icons.schedule_rounded, size: 15),
+                            label: const Text('تأجيل كامل المتبقي ليوم آخر', style: TextStyle(fontFamily: 'TajawalM', fontSize: 11)),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: DateTime.now().add(const Duration(days: 7)),
+                                firstDate: DateTime.now(),
+                                lastDate: DateTime(2030),
+                                builder: (c, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+                              );
+                              if (picked != null) setState(() => _deferredDueDate = picked);
+                            },
+                            icon: const Icon(Icons.event_available_rounded, size: 15),
+                            label: Text(
+                              _deferredDueDate != null
+                                  ? 'الاستحقاق: ${_deferredDueDate!.year}-${_deferredDueDate!.month.toString().padLeft(2, '0')}-${_deferredDueDate!.day.toString().padLeft(2, '0')}'
+                                  : 'تحديد تاريخ الاستحقاق',
+                              style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
               ] else if (_selectedMethod == 'تحويل بنكي') ...[
@@ -390,7 +485,8 @@ class _InvoicePaymentDialogState extends State<InvoicePaymentDialog> {
                   ),
                 ],
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

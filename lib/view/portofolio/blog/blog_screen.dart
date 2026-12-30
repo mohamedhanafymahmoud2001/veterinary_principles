@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:veterinary_principles/compnanet/animated_section.dart';
 import 'package:veterinary_principles/compnanet/app_colors.dart';
 import 'package:veterinary_principles/compnanet/app_footer.dart';
 import 'package:veterinary_principles/compnanet/app_navbar.dart';
+import 'package:veterinary_principles/prov/website_settings_provider.dart';
 import 'article_detail_screen.dart';
 
 // ─────────────────────────────────────────────
@@ -106,6 +109,7 @@ class _BlogScreenState extends State<BlogScreen>
   late AnimationController _headerAnimController;
   late Animation<double> _headerFade;
   late Animation<Offset> _headerSlide;
+  Timer? _headerTimer;
 
   @override
   void initState() {
@@ -125,13 +129,14 @@ class _BlogScreenState extends State<BlogScreen>
       parent: _headerAnimController,
       curve: Curves.easeOut,
     ));
-    Future.delayed(const Duration(milliseconds: 100), () {
+    _headerTimer = Timer(const Duration(milliseconds: 100), () {
       if (mounted) _headerAnimController.forward();
     });
   }
 
   @override
   void dispose() {
+    _headerTimer?.cancel();
     _scrollController.dispose();
     _headerAnimController.dispose();
     super.dispose();
@@ -139,27 +144,24 @@ class _BlogScreenState extends State<BlogScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: AppColors.inputBackground,
-        body: Column(
-          children: [
-            AppNavbar(currentIndex: 3),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    _buildPageHeader(),
-                    _buildArticlesSection(context),
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: AppColors.inputBackground,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 3),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  _buildPageHeader(),
+                  _buildArticlesSection(context),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -189,7 +191,7 @@ class _BlogScreenState extends State<BlogScreen>
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Text(
-                'نقدم لك افضل الخدمات',
+                'المدونة والمقالات البيطرية',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontFamily: 'TajawalM',
@@ -201,7 +203,7 @@ class _BlogScreenState extends State<BlogScreen>
               ),
               const SizedBox(height: 14),
               Text(
-                'رعاية بيطرية شاملة لجميع الاحتياجات',
+                'أحدث المقالات والنصائح من فريقنا البيطري المتخصص',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontFamily: 'TajawalR',
@@ -229,18 +231,29 @@ class _BlogScreenState extends State<BlogScreen>
   // ── Articles Grid Section ────────────────────
   Widget _buildArticlesSection(BuildContext context) {
     final double screenWidth = MediaQuery.of(context).size.width;
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
 
-    // 12 articles — rotate through 4 template titles, 6 images
-    final List<_ArticleData> allArticles = List.generate(12, (i) {
-      final template = _articleTemplates[i % _articleTemplates.length];
-      final image = _imagePool[i % _imagePool.length];
-      return _ArticleData(
-        image: image,
-        title: template.title,
-        excerpt: template.excerpt,
-        date: '2 April 2026',
-      );
-    });
+    final List<_ArticleData> allArticles = webProv != null
+        ? webProv.articles.asMap().entries.map((entry) {
+            final a = entry.value;
+            final desc = (a['description'] ?? '').toString();
+            final rawBody = (a['body'] ?? '').toString();
+            return _ArticleData(
+              image: (a['image'] ?? '').toString().isNotEmpty
+                  ? a['image']!
+                  : _imagePool[entry.key % _imagePool.length],
+              title: (a['title'] ?? '').toString(),
+              excerpt: desc,
+              date: (a['date'] ?? '2 April 2026').toString(),
+              body: rawBody.isNotEmpty ? rawBody : (desc.isNotEmpty ? desc : _articleBody1),
+            );
+          }).toList()
+        : _articleTemplates;
 
     int columns;
     if (screenWidth >= 1100) {

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/auth_provider.dart';
+import '../../../prov/financial_provider.dart';
 import '../erp_shared_widgets.dart';
 
 class WorkTeamScreen extends StatefulWidget {
@@ -24,179 +27,20 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
   final List<String> _branches = ['الكل', 'فرع الرياض الرئيسي', 'فرع جدة', 'فرع الدمام'];
   final List<String> _statuses = ['الكل', 'نشط', 'في إجازة', 'موقوف'];
 
-  // Standard Job Roles defined in system permissions module
-  final List<String> _systemJobRoles = [
-    'مدير فرع',
-    'طبيب بيطري',
-    'فني مختبر',
-    'موظف استقبال',
-    'محاسب',
-    'موظف نظافة',
-    'موظف امن',
-  ];
-
-  // Default permissions mapping for each system job role
-  final Map<String, Map<String, bool>> _rolePermissions = {
-    'مدير فرع': {
-      'إدارة الحجوزات اليومية للعملاء': true,
-      'إدارة مواعيد الكشوفات والعيادة': true,
-      'إدارة الفواتير والمدفوعات': true,
-      'عرض وتعديل نتائج التحاليل': true,
-      'إدارة مخزون الصيدلية': true,
-      'إدارة الموردين وطلبات الشراء': true,
-      'عرض التقارير المالية': true,
-      'إدارة بيانات العملاء والحيوانات': true,
-    },
-    'موظف استقبال': {
-      'إدارة الحجوزات اليومية للعملاء': true,
-      'إدارة مواعيد الكشوفات والعيادة': true,
-      'إدارة الفواتير والمدفوعات': true,
-      'عرض وتعديل نتائج التحاليل': false,
-      'إدارة مخزون الصيدلية': false,
-      'إدارة الموردين وطلبات الشراء': false,
-      'عرض التقارير المالية': false,
-      'إدارة بيانات العملاء والحيوانات': true,
-    },
-    'طبيب بيطري': {
-      'إدارة الحجوزات اليومية للعملاء': false,
-      'إدارة مواعيد الكشوفات والعيادة': true,
-      'إدارة الفواتير والمدفوعات': false,
-      'عرض وتعديل نتائج التحاليل': true,
-      'إدارة مخزون الصيدلية': false,
-      'إدارة الموردين وطلبات الشراء': false,
-      'عرض التقارير المالية': false,
-      'إدارة بيانات العملاء والحيوانات': true,
-    },
-    'فني مختبر': {
-      'إدارة الحجوزات اليومية للعملاء': false,
-      'إدارة مواعيد الكشوفات والعيادة': false,
-      'إدارة الفواتير والمدفوعات': false,
-      'عرض وتعديل نتائج التحاليل': true,
-      'إدارة مخزون الصيدلية': false,
-      'إدارة الموردين وطلبات الشراء': false,
-      'عرض التقارير المالية': false,
-      'إدارة بيانات العملاء والحيوانات': true,
-    },
-    'محاسب': {
-      'إدارة الحجوزات اليومية للعملاء': false,
-      'إدارة مواعيد الكشوفات والعيادة': false,
-      'إدارة الفواتير والمدفوعات': true,
-      'عرض وتعديل نتائج التحاليل': false,
-      'إدارة مخزون الصيدلية': true,
-      'إدارة الموردين وطلبات الشراء': true,
-      'عرض التقارير المالية': true,
-      'إدارة بيانات العملاء والحيوانات': false,
-    },
-    'موظف نظافة': {
-      'إدارة الحجوزات اليومية للعملاء': false,
-      'إدارة مواعيد الكشوفات والعيادة': false,
-      'إدارة الفواتير والمدفوعات': false,
-      'عرض وتعديل نتائج التحاليل': false,
-      'إدارة مخزون الصيدلية': false,
-      'إدارة الموردين وطلبات الشراء': false,
-      'عرض التقارير المالية': false,
-      'إدارة بيانات العملاء والحيوانات': false,
-    },
-    'موظف امن': {
-      'إدارة الحجوزات اليومية للعملاء': false,
-      'إدارة مواعيد الكشوفات والعيادة': false,
-      'إدارة الفواتير والمدفوعات': false,
-      'عرض وتعديل نتائج التحاليل': false,
-      'إدارة مخزون الصيدلية': false,
-      'إدارة الموردين وطلبات الشراء': false,
-      'عرض التقارير المالية': false,
-      'إدارة بيانات العملاء والحيوانات': false,
-    },
-  };
-
-  // Employee list synchronized with System Roles
-  final List<Map<String, dynamic>> _employees = [
-    {
-      'id': 'EMP-101',
-      'name': 'د. أحمد محمود السالم',
-      'systemRole': 'طبيب بيطري',
-      'role': 'طبيب بيطري أول - قسم الكشوفات والعمليات',
-      'branch': 'فرع الرياض الرئيسي',
-      'phone': '+966 50 123 4567',
-      'email': 'ahmed.salem@vetprinciples.com',
-      'salary': 14500,
-      'hireDate': '2022-03-15',
-      'status': 'نشط',
-    },
-    {
-      'id': 'EMP-102',
-      'name': 'د. سارة فهد القحطاني',
-      'systemRole': 'فني مختبر',
-      'role': 'أخصائية مختبرات بيطرية وقسم الفحوصات',
-      'branch': 'فرع الرياض الرئيسي',
-      'phone': '+966 55 987 6543',
-      'email': 'sara.qahtani@vetprinciples.com',
-      'salary': 12000,
-      'hireDate': '2023-01-10',
-      'status': 'نشط',
-    },
-    {
-      'id': 'EMP-103',
-      'name': 'م. خالد عبدالله الدوسري',
-      'systemRole': 'مدير فرع',
-      'role': 'مدير فرع جدة والإدارة الفنية',
-      'branch': 'فرع جدة',
-      'phone': '+966 54 321 8765',
-      'email': 'khalid.dosari@vetprinciples.com',
-      'salary': 16500,
-      'hireDate': '2021-06-01',
-      'status': 'نشط',
-    },
-    {
-      'id': 'EMP-104',
-      'name': 'عمر عبد الرحمن الشمري',
-      'systemRole': 'موظف استقبال',
-      'role': 'موظف استقبال وتنسيق مراجعين',
-      'branch': 'فرع الرياض الرئيسي',
-      'phone': '+966 56 444 3322',
-      'email': 'omar.shammari@vetprinciples.com',
-      'salary': 6500,
-      'hireDate': '2023-08-20',
-      'status': 'في إجازة',
-    },
-    {
-      'id': 'EMP-105',
-      'name': 'د. ياسر طارق الغامدي',
-      'systemRole': 'طبيب بيطري',
-      'role': 'جراح بيطري متخصص في العمليات الدقيقة',
-      'branch': 'فرع الدمام',
-      'phone': '+966 50 777 8899',
-      'email': 'yasser.ghamdi@vetprinciples.com',
-      'salary': 15800,
-      'hireDate': '2022-11-05',
-      'status': 'نشط',
-    },
-    {
-      'id': 'EMP-106',
-      'name': 'ريم محمد المطيري',
-      'systemRole': 'محاسب',
-      'role': 'محاسبة صيدلية ومسئولة حسابات',
-      'branch': 'فرع جدة',
-      'phone': '+966 53 111 2233',
-      'email': 'reem.mutairi@vetprinciples.com',
-      'salary': 8500,
-      'hireDate': '2024-02-01',
-      'status': 'نشط',
-    },
-  ];
-
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
   }
 
-  List<Map<String, dynamic>> get _filteredEmployees {
-    return _employees.where((emp) {
-      final matchesSearch = emp['name'].toString().contains(_searchQuery) ||
-          emp['id'].toString().toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          emp['systemRole'].toString().contains(_searchQuery) ||
-          emp['role'].toString().contains(_searchQuery);
+  List<Map<String, dynamic>> _filteredEmployees(FinancialProvider finProv) {
+    final q = _searchQuery.trim().toLowerCase();
+    return finProv.hrEmployees.where((emp) {
+      final matchesSearch = q.isEmpty ||
+          emp['name'].toString().toLowerCase().contains(q) ||
+          emp['id'].toString().toLowerCase().contains(q) ||
+          emp['systemRole'].toString().toLowerCase().contains(q) ||
+          emp['role'].toString().toLowerCase().contains(q);
 
       final matchesBranch = _selectedBranchFilter == 'الكل' || emp['branch'] == _selectedBranchFilter;
       final matchesRole = _selectedRoleFilter == 'الكل' || emp['systemRole'] == _selectedRoleFilter;
@@ -206,15 +50,9 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
     }).toList();
   }
 
-  int _getGrantedPermissionsCount(String systemRole) {
-    final perms = _rolePermissions[systemRole];
-    if (perms == null) return 0;
-    return perms.values.where((v) => v == true).length;
-  }
-
-  void _showEmployeePermissionsDialog(Map<String, dynamic> emp) {
-    final systemRole = emp['systemRole'] as String;
-    final perms = _rolePermissions[systemRole] ?? {};
+  void _showEmployeePermissionsDialog(FinancialProvider finProv, Map<String, dynamic> emp) {
+    final systemRole = emp['systemRole'].toString();
+    final perms = finProv.getPermissionsForRole(systemRole);
     final activeCount = perms.values.where((v) => v == true).length;
     final totalCount = perms.length;
 
@@ -327,24 +165,29 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
     );
   }
 
-  void _showAddEditEmployeeDialog({Map<String, dynamic>? employeeToEdit}) {
+  void _showAddEditEmployeeDialog(FinancialProvider finProv, {Map<String, dynamic>? employeeToEdit}) {
     final isEditing = employeeToEdit != null;
-    final nameCtrl = TextEditingController(text: employeeToEdit?['name'] ?? '');
-    final idCtrl = TextEditingController(text: employeeToEdit?['id'] ?? 'EMP-${100 + _employees.length + 1}');
-    String selectedSystemRole = employeeToEdit?['systemRole'] ?? _systemJobRoles.first;
-    final roleDetailCtrl = TextEditingController(text: employeeToEdit?['role'] ?? '');
-    final phoneCtrl = TextEditingController(text: employeeToEdit?['phone'] ?? '');
-    final emailCtrl = TextEditingController(text: employeeToEdit?['email'] ?? '');
+    final roles = finProv.jobRoles.map((r) => r['title'].toString()).toList();
+    final nameCtrl = TextEditingController(text: employeeToEdit?['name']?.toString() ?? '');
+    final idCtrl = TextEditingController(text: employeeToEdit?['id']?.toString() ?? 'EMP-${101 + finProv.hrEmployees.length}');
+    String selectedSystemRole = employeeToEdit?['systemRole']?.toString() ?? (roles.isNotEmpty ? roles.first : 'طبيب بيطري');
+    if (!roles.contains(selectedSystemRole) && roles.isNotEmpty) {
+      selectedSystemRole = roles.first;
+    }
+    final roleDetailCtrl = TextEditingController(text: employeeToEdit?['role']?.toString() ?? '');
+    final phoneCtrl = TextEditingController(text: employeeToEdit?['phone']?.toString() ?? '');
+    final emailCtrl = TextEditingController(text: employeeToEdit?['email']?.toString() ?? '');
     final salaryCtrl = TextEditingController(text: employeeToEdit?['salary']?.toString() ?? '');
-    String selectedBranch = employeeToEdit?['branch'] ?? 'فرع الرياض الرئيسي';
-    String selectedStatus = employeeToEdit?['status'] ?? 'نشط';
+    String selectedBranch = employeeToEdit?['branch']?.toString() ?? 'فرع الرياض الرئيسي';
+    String selectedStatus = employeeToEdit?['status']?.toString() ?? 'نشط';
 
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => ErpManagedControllers(controllers: [nameCtrl, idCtrl, roleDetailCtrl, phoneCtrl, emailCtrl, salaryCtrl], child: StatefulBuilder(
         builder: (context, setDialogState) {
-          final currentPerms = _rolePermissions[selectedSystemRole] ?? {};
+          final currentPerms = finProv.getPermissionsForRole(selectedSystemRole);
           final activeCount = currentPerms.values.where((v) => v == true).length;
+          final totalPerms = currentPerms.length;
 
           return Directionality(
             textDirection: TextDirection.rtl,
@@ -401,19 +244,19 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                       ),
                       const SizedBox(height: 12),
 
-                      // System Role Dropdown & Detail Role Input
                       Row(
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               value: selectedSystemRole,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'الدور الوظيفي (الصلاحيات)',
                                 prefixIcon: Icon(Icons.security, size: 18),
                                 border: OutlineInputBorder(),
                               ),
-                              items: _systemJobRoles
-                                  .map((r) => DropdownMenuItem(value: r, child: Text(r)))
+                              items: roles
+                                  .map((r) => DropdownMenuItem(value: r, child: Text(r, overflow: TextOverflow.ellipsis)))
                                   .toList(),
                               onChanged: (val) {
                                 if (val != null) {
@@ -442,7 +285,6 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                       ),
                       const SizedBox(height: 8),
 
-                      // Live Permissions Preview Banner
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
@@ -454,9 +296,11 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                           children: [
                             const Icon(Icons.verified_user_outlined, size: 16, color: Color(0xFF16A34A)),
                             const SizedBox(width: 8),
-                            Text(
-                              'الدور الوظيفي "$selectedSystemRole" يمنح الموظف $activeCount من 8 صلاحيات بالنظام.',
-                              style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: Color(0xFF166534)),
+                            Expanded(
+                              child: Text(
+                                'الدور الوظيفي "$selectedSystemRole" يمنح الموظف $activeCount من $totalPerms صلاحية بالنظام.',
+                                style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: Color(0xFF166534)),
+                              ),
                             ),
                           ],
                         ),
@@ -468,13 +312,14 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               value: selectedBranch,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'الفرع',
                                 prefixIcon: Icon(Icons.store, size: 18),
                                 border: OutlineInputBorder(),
                               ),
                               items: ['فرع الرياض الرئيسي', 'فرع جدة', 'فرع الدمام']
-                                  .map((b) => DropdownMenuItem(value: b, child: Text(b)))
+                                  .map((b) => DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)))
                                   .toList(),
                               onChanged: (val) => setDialogState(() => selectedBranch = val!),
                             ),
@@ -483,6 +328,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               value: selectedStatus,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'حالة العمل',
                                 prefixIcon: Icon(Icons.info_outline, size: 18),
@@ -550,36 +396,64 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () {
-                    if (nameCtrl.text.isEmpty) return;
-
-                    setState(() {
-                      final detailRoleText = roleDetailCtrl.text.isNotEmpty ? roleDetailCtrl.text : selectedSystemRole;
-
+                    final salaryVal = double.tryParse(salaryCtrl.text.trim()) ?? 0.0;
+                    final authProv = context.read<AuthProvider>();
+                    try {
                       if (isEditing) {
-                        employeeToEdit['name'] = nameCtrl.text;
-                        employeeToEdit['systemRole'] = selectedSystemRole;
-                        employeeToEdit['role'] = detailRoleText;
-                        employeeToEdit['branch'] = selectedBranch;
-                        employeeToEdit['status'] = selectedStatus;
-                        employeeToEdit['phone'] = phoneCtrl.text;
-                        employeeToEdit['email'] = emailCtrl.text;
-                        employeeToEdit['salary'] = double.tryParse(salaryCtrl.text) ?? 0;
+                        final oldEmail = employeeToEdit['email']?.toString();
+                        finProv.updateHrEmployee(
+                          empId: employeeToEdit['id'].toString(),
+                          name: nameCtrl.text,
+                          systemRole: selectedSystemRole,
+                          roleDetail: roleDetailCtrl.text,
+                          branch: selectedBranch,
+                          phone: phoneCtrl.text,
+                          email: emailCtrl.text,
+                          salary: salaryVal,
+                          status: selectedStatus,
+                        );
+                        authProv.syncStaffAccount(
+                          name: nameCtrl.text,
+                          email: emailCtrl.text,
+                          oldEmail: oldEmail,
+                          phone: phoneCtrl.text,
+                          role: selectedSystemRole,
+                          branch: selectedBranch,
+                          isActive: selectedStatus != 'موقوف',
+                        );
                       } else {
-                        _employees.add({
-                          'id': idCtrl.text,
-                          'name': nameCtrl.text,
-                          'systemRole': selectedSystemRole,
-                          'role': detailRoleText,
-                          'branch': selectedBranch,
-                          'phone': phoneCtrl.text,
-                          'email': emailCtrl.text,
-                          'salary': double.tryParse(salaryCtrl.text) ?? 0,
-                          'hireDate': DateTime.now().toString().split(' ')[0],
-                          'status': selectedStatus,
-                        });
+                        finProv.addHrEmployee(
+                          customId: idCtrl.text,
+                          name: nameCtrl.text,
+                          systemRole: selectedSystemRole,
+                          roleDetail: roleDetailCtrl.text,
+                          branch: selectedBranch,
+                          phone: phoneCtrl.text,
+                          email: emailCtrl.text,
+                          salary: salaryVal,
+                          status: selectedStatus,
+                        );
+                        authProv.syncStaffAccount(
+                          name: nameCtrl.text,
+                          email: emailCtrl.text,
+                          phone: phoneCtrl.text,
+                          role: selectedSystemRole,
+                          branch: selectedBranch,
+                          isActive: selectedStatus != 'موقوف',
+                        );
                       }
-                    });
-                    Navigator.pop(ctx);
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(isEditing ? 'تم تحديث بيانات الموظف وربط مسير الرواتب بنجاح' : 'تمت إضافة الموظف وإدراجه في كشف المرتبات بنجاح'),
+                          backgroundColor: const Color(0xFF0F6224),
+                        ),
+                      );
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: Colors.red),
+                      );
+                    }
                   },
                   child: Text(isEditing ? 'حفظ التعديلات' : 'إضافة الموظف',
                       style: const TextStyle(fontFamily: 'TajawalM')),
@@ -588,23 +462,28 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
             ),
           );
         },
-      ),
+      )),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filteredEmployees;
-    final totalCount = _employees.length;
-    final activeCount = _employees.where((e) => e['status'] == 'نشط').length;
-    final leaveCount = _employees.where((e) => e['status'] == 'في إجازة').length;
-    final vetsCount = _employees.where((e) => e['systemRole'] == 'طبيب بيطري').length;
+    final finProv = context.watch<FinancialProvider>();
+    final employees = finProv.hrEmployees;
+    final systemJobRoles = finProv.jobRoles.map((r) => r['title'].toString()).toList();
+    if (!systemJobRoles.contains(_selectedRoleFilter) && _selectedRoleFilter != 'الكل') {
+      _selectedRoleFilter = 'الكل';
+    }
+    final filtered = _filteredEmployees(finProv);
+    final totalCount = employees.length;
+    final activeCount = employees.where((e) => e['status'] == 'نشط').length;
+    final leaveCount = employees.where((e) => e['status'] == 'في إجازة').length;
+    final vetsCount = employees.where((e) => e['systemRole'] == 'طبيب بيطري').length;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Column(
         children: [
-          // Header Bar
           ErpScreenHeader(
             breadcrumbItems: const ['الموارد البشرية', 'طاقم العمل'],
             addButtonLabel: 'إضافة موظف جديد',
@@ -615,7 +494,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
               _searchController.clear();
               _searchQuery = '';
             }),
-            onAdd: () => _showAddEditEmployeeDialog(),
+            onAdd: () => _showAddEditEmployeeDialog(finProv),
           ),
 
           Expanded(
@@ -625,13 +504,16 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Quick Action Link to Job Roles & Permissions
-                  Row(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
                     children: [
                       const Text(
                         'إدارة طاقم العمل والربط بالصلاحيات',
                         style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textDark),
                       ),
-                      const Spacer(),
                       if (widget.onNavigateToJobRoles != null)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
@@ -714,7 +596,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                             value: _selectedRoleFilter,
                             underline: const SizedBox(),
                             style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.primary, fontWeight: FontWeight.bold),
-                            items: ['الكل', ..._systemJobRoles]
+                            items: ['الكل', ...systemJobRoles]
                                 .map((r) => DropdownMenuItem(value: r, child: Text(r)))
                                 .toList(),
                             onChanged: (val) => setState(() => _selectedRoleFilter = val!),
@@ -776,13 +658,13 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                         itemCount: filtered.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossAxisCount,
-                          childAspectRatio: 1.45,
+                          mainAxisExtent: 244,
                           crossAxisSpacing: 14,
                           mainAxisSpacing: 14,
                         ),
                         itemBuilder: (context, index) {
                           final emp = filtered[index];
-                          return _buildEmployeeCard(emp);
+                          return _buildEmployeeCard(finProv, emp);
                         },
                       );
                     }),
@@ -849,7 +731,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
     );
   }
 
-  Widget _buildEmployeeCard(Map<String, dynamic> emp) {
+  Widget _buildEmployeeCard(FinancialProvider finProv, Map<String, dynamic> emp) {
     Color statusColor;
     if (emp['status'] == 'نشط') {
       statusColor = const Color(0xFF2E7D32);
@@ -860,7 +742,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
     }
 
     final systemRole = emp['systemRole'] as String;
-    final grantedPermsCount = _getGrantedPermissionsCount(systemRole);
+    final grantedPermsCount = finProv.getGrantedPermissionsCountForRole(systemRole);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -930,7 +812,7 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
 
           // Role & Permissions summary pill
           InkWell(
-            onTap: () => _showEmployeePermissionsDialog(emp),
+            onTap: () => _showEmployeePermissionsDialog(finProv, emp),
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -943,20 +825,27 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
                 children: [
                   const Icon(Icons.shield_outlined, size: 15, color: AppColors.primary),
                   const SizedBox(width: 6),
-                  Text(
-                    'الدور: $systemRole',
-                    style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: AppColors.primary, fontWeight: FontWeight.bold),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+                  Expanded(
                     child: Text(
-                      '$grantedPermsCount/8 صلاحيات',
-                      style: const TextStyle(fontFamily: 'TajawalM', fontSize: 10.5, color: AppColors.primary, fontWeight: FontWeight.bold),
+                      'الدور: $systemRole',
+                      style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: AppColors.primary, fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        '$grantedPermsCount/${finProv.getPermissionsForRole(emp['systemRole']?.toString() ?? '').length} صلاحيات',
+                        style: const TextStyle(fontFamily: 'TajawalM', fontSize: 10.5, color: AppColors.primary, fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                 ],
@@ -978,26 +867,115 @@ class _WorkTeamScreenState extends State<WorkTeamScreen> {
           // Actions Row
           Row(
             children: [
-              InkWell(
-                onTap: () => _showEmployeePermissionsDialog(emp),
-                child: const Text(
-                  'معاينة الصلاحيات 🔍',
-                  style: TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.bold),
+              Expanded(
+                child: InkWell(
+                  onTap: () => _showEmployeePermissionsDialog(finProv, emp),
+                  child: const Text(
+                    'معاينة الصلاحيات 🔍',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: 'TajawalM', fontSize: 11, color: AppColors.primary, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
-              const Spacer(),
               IconButton(
-                icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
-                tooltip: 'تعديل البيانات',
-                onPressed: () => _showAddEditEmployeeDialog(employeeToEdit: emp),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: const Icon(Icons.lock_reset, size: 17, color: Colors.orange),
+                tooltip: 'إعادة تعيين كلمة المرور',
+                onPressed: () {
+                  final passCtrl = TextEditingController(text: 'Staff@2026');
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: AlertDialog(
+                        title: Text('إعادة تعيين كلمة مرور ${emp['name']}', style: const TextStyle(fontFamily: 'TajawalB', fontSize: 14)),
+                        content: TextField(
+                          controller: passCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'كلمة المرور المؤقتة الجديدة (6 أحرف على الأقل)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                            onPressed: () {
+                              final authProv = context.read<AuthProvider>();
+                              final email = emp['email']?.toString() ?? '';
+                              authProv.syncStaffAccount(
+                                name: emp['name']?.toString() ?? '',
+                                email: email,
+                                phone: emp['phone']?.toString() ?? '',
+                                role: emp['systemRole']?.toString() ?? 'موظف استقبال',
+                                branch: emp['branch']?.toString() ?? '',
+                                isActive: emp['status'] != 'موقوف',
+                              );
+                              final ok = authProv.adminResetStaffPassword(email, passCtrl.text);
+                              Navigator.pop(ctx);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(ok
+                                      ? 'تم تحديث كلمة المرور بنجاح لحساب $email'
+                                      : (authProv.lastError ?? 'تعذر تحديث كلمة المرور')),
+                                  backgroundColor: ok ? const Color(0xFF0F6224) : Colors.red,
+                                ),
+                              );
+                            },
+                            child: const Text('حفظ'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
               IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.primary),
+                tooltip: 'تعديل البيانات',
+                onPressed: () => _showAddEditEmployeeDialog(finProv, employeeToEdit: emp),
+              ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
                 tooltip: 'حذف الموظف',
                 onPressed: () {
-                  setState(() {
-                    _employees.removeWhere((e) => e['id'] == emp['id']);
-                  });
+                  showDialog(
+                    context: context,
+                    builder: (ctx) => Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: AlertDialog(
+                        title: const Text('تأكيد حذف الموظف', style: TextStyle(fontFamily: 'TajawalB', fontSize: 15)),
+                        content: Text('سيتم حذف ${emp['name']} وتعطيل حساب دخوله وسجل راتبه المعلق من النظام. هل تريد المتابعة؟'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+                            onPressed: () {
+                              try {
+                                final email = emp['email']?.toString() ?? '';
+                                finProv.deleteHrEmployee(emp['id'].toString());
+                                context.read<AuthProvider>().deactivateStaffAccount(email);
+                                Navigator.pop(ctx);
+                              } catch (e) {
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: Colors.red),
+                                );
+                              }
+                            },
+                            child: const Text('حذف'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
                 },
               ),
             ],

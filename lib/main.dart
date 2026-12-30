@@ -12,13 +12,69 @@ import 'prov/lab_provider.dart';
 import 'prov/language_provider.dart';
 import 'prov/veterinary_provider.dart';
 import 'prov/financial_provider.dart';
+import 'prov/accounting_provider.dart';
+import 'prov/analytic_provider.dart';
+import 'prov/currency_provider.dart';
+import 'prov/website_settings_provider.dart';
+import 'services/app_storage_service.dart';
+import 'services/erp_workspace.dart';
 import 'view/auth/login.dart';
 import 'view/portofolio/about/about_screen.dart';
 import 'view/portofolio/profile/profile_screen.dart';
 import 'view/erp/erp_layout.dart';
 
-void main() {
-  runApp(const MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppStorageService.instance.init();
+  runApp(AppStorageService.instance.isInitialized
+      ? const MyApp()
+      : const _StorageRecoveryApp());
+}
+
+class _StorageRecoveryApp extends StatefulWidget {
+  const _StorageRecoveryApp();
+
+  @override
+  State<_StorageRecoveryApp> createState() => _StorageRecoveryAppState();
+}
+
+class _StorageRecoveryAppState extends State<_StorageRecoveryApp> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    await AppStorageService.instance.init();
+    if (mounted) setState(() => _retrying = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppStorageService.instance.isInitialized) return const MyApp();
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('تعذّر فتح بيانات النظام على هذا الجهاز'),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _retrying ? null : _retry,
+                    child: Text(_retrying ? 'جارٍ فتح البيانات' : 'إعادة المحاولة'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -31,8 +87,14 @@ class MyApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => LanguageProvider()),
         ChangeNotifierProvider(create: (_) => VeterinaryProvider()),
-        ChangeNotifierProvider(create: (_) => LabProvider()),
+        ChangeNotifierProvider(create: (context) =>
+            LabProvider(veterinary: context.read<VeterinaryProvider>())),
         ChangeNotifierProvider(create: (_) => FinancialProvider()),
+        ChangeNotifierProvider(create: (_) => AccountingProvider()),
+        ChangeNotifierProvider(create: (_) => AnalyticProvider()),
+        ChangeNotifierProvider(create: (_) => CurrencyProvider()),
+        ChangeNotifierProvider(create: (_) => WebsiteSettingsProvider()),
+        ChangeNotifierProvider(create: ErpWorkspace.create),
       ],
       child: Consumer<LanguageProvider>(
         builder: (context, languageProvider, child) {
@@ -96,8 +158,19 @@ class MyApp extends StatelessWidget {
               '/blog': (context) => const BlogScreen(),
               '/contact': (context) => const ContactScreen(),
               '/login': (context) => const Login(),
-              '/profile': (context) => const ProfileScreen(),
-              '/erp': (context) => const ErpLayout(),
+              '/profile': (context) => context.watch<AuthProvider>().isAuthenticated
+                  ? const ProfileScreen()
+                  : const Login(),
+              '/erp': (context) {
+                final auth = context.watch<AuthProvider>();
+                if (!auth.isAuthenticated) {
+                  return const Login();
+                }
+                if (auth.currentUserRole == 'عميل') {
+                  return const ProfileScreen();
+                }
+                return const ErpLayout();
+              },
             },
           );
         },

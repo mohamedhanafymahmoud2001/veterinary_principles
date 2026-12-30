@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
 import '../../../prov/veterinary_provider.dart';
 
+import '../erp_shared_widgets.dart';
+
 class DiseasesScreen extends StatefulWidget {
   const DiseasesScreen({super.key});
 
@@ -34,12 +36,13 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
     }
 
     final isEdit = oldDisease != null;
+    String? errorMsg;
 
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
       builder: (context) {
-        return StatefulBuilder(
+        return ErpManagedControllers(controllers: [nameController], child: StatefulBuilder(
           builder: (context, setDialogState) {
             return Directionality(
               textDirection: TextDirection.rtl,
@@ -96,13 +99,18 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                         decoration: BoxDecoration(
                           color: const Color(0xFFF4F6F8),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: const Color(0xFFE0E0E0)),
+                          border: Border.all(
+                            color: errorMsg != null ? Colors.red.shade400 : const Color(0xFFE0E0E0),
+                          ),
                         ),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: TextField(
                           controller: nameController,
                           textDirection: TextDirection.rtl,
                           style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13),
+                          onChanged: (_) {
+                            if (errorMsg != null) setDialogState(() => errorMsg = null);
+                          },
                           decoration: const InputDecoration(
                             hintText: 'أدخل اسم المرض...',
                             hintStyle: TextStyle(
@@ -114,6 +122,10 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                           ),
                         ),
                       ),
+                      if (errorMsg != null) ...[
+                        const SizedBox(height: 6),
+                        Text(errorMsg!, style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: Colors.red)),
+                      ],
                       const SizedBox(height: 16),
 
                       // Species Selection Input
@@ -192,7 +204,11 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                                 ? null
                                 : () {
                                     final name = nameController.text.trim();
-                                    if (name.isNotEmpty && selectedSpecies != null) {
+                                    if (name.isEmpty) {
+                                      setDialogState(() => errorMsg = 'الرجاء إدخال اسم المرض');
+                                      return;
+                                    }
+                                    if (selectedSpecies != null) {
                                       if (isEdit && index != null) {
                                         provider.updateDisease(index, name, selectedSpecies!);
                                       } else {
@@ -225,7 +241,7 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
               ),
             );
           },
-        );
+        ));
       },
     );
   }
@@ -380,9 +396,12 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
             child: Consumer<VeterinaryProvider>(
               builder: (context, provider, child) {
                 final allDiseases = provider.diseasesList;
-                final filteredList = allDiseases
-                    .where((d) => d['name']!.toLowerCase().contains(_searchQuery.toLowerCase()))
-                    .toList();
+                final filteredList = allDiseases.where((d) {
+                  final q = _searchQuery.toLowerCase();
+                  if (q.isEmpty) return true;
+                  return (d['name'] ?? '').toLowerCase().contains(q) ||
+                      (d['species'] ?? '').toLowerCase().contains(q);
+                }).toList();
 
                 if (filteredList.isEmpty) {
                   return Center(
@@ -419,7 +438,7 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                           itemCount: paginatedList.length,
                           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 290,
-                            mainAxisExtent: 110,
+                            mainAxisExtent: 122,
                             crossAxisSpacing: 16,
                             mainAxisSpacing: 16,
                           ),
@@ -482,28 +501,38 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                                         // Animal species badge
                                         Row(
                                           children: [
-                                            const Text(
-                                              'فصيلة الحيوان : ',
-                                              style: TextStyle(
-                                                fontFamily: 'TajawalR',
-                                                fontSize: 11,
-                                                color: AppColors.textGray,
+                                            const Flexible(
+                                              flex: 0,
+                                              child: Text(
+                                                'الفصيلة: ',
+                                                style: TextStyle(
+                                                  fontFamily: 'TajawalR',
+                                                  fontSize: 10.5,
+                                                  color: AppColors.textGray,
+                                                ),
                                               ),
                                             ),
                                             const SizedBox(width: 4),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFFE2F0D9), // light green
-                                                borderRadius: BorderRadius.circular(8),
-                                              ),
-                                              child: Text(
-                                                disease['species'] ?? 'غير محدد',
-                                                style: const TextStyle(
-                                                  fontFamily: 'TajawalM',
-                                                  fontSize: 10.5,
-                                                  color: Color(0xFF385723), // dark green text
-                                                  fontWeight: FontWeight.bold,
+                                            Expanded(
+                                              child: Align(
+                                                alignment: AlignmentDirectional.centerStart,
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFFE2F0D9), // light green
+                                                    borderRadius: BorderRadius.circular(8),
+                                                  ),
+                                                  child: Text(
+                                                    disease['species'] ?? 'غير محدد',
+                                                    style: const TextStyle(
+                                                      fontFamily: 'TajawalM',
+                                                      fontSize: 10.5,
+                                                      color: Color(0xFF385723), // dark green text
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -564,9 +593,13 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         color: Colors.white,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
+                        width: double.infinity,
+                        child: Center(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
                             // Next (التالي)
                             TextButton(
                               onPressed: _currentPage < totalPages
@@ -631,7 +664,9 @@ class _DiseasesScreenState extends State<DiseasesScreen> {
                                 ),
                               ),
                             ),
-                          ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -672,6 +707,6 @@ class _Breadcrumb extends StatelessWidget {
         ));
       }
     }
-    return Row(mainAxisSize: MainAxisSize.min, children: children);
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 2, runSpacing: 2, children: children);
   }
 }

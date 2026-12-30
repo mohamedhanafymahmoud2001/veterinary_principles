@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../prov/financial_provider.dart';
 import '../erp_shared_widgets.dart';
 
 class AttendanceScreen extends StatefulWidget {
@@ -13,97 +16,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   DateTime _selectedDate = DateTime.now();
+  bool _showAllDates = false;
   String _selectedStatusFilter = 'الكل';
 
   final List<String> _statusOptions = ['الكل', 'منظم', 'متأخر', 'غائب', 'في إجازة'];
 
-  // Dummy Attendance Logs Data
-  final List<Map<String, dynamic>> _attendanceLogs = [
-    {
-      'id': 'ATT-001',
-      'empId': 'EMP-101',
-      'empName': 'د. أحمد محمود السالم',
-      'role': 'طبيب بيطري أول',
-      'branch': 'فرع الرياض الرئيسي',
-      'checkIn': '08:00 ص',
-      'checkOut': '04:30 م',
-      'workHours': '8.5 ساعة',
-      'overtime': '0.5 ساعة',
-      'delay': '0 دقيقة',
-      'status': 'منظم',
-      'notes': 'التزام ممتاز بالمواعيد',
-    },
-    {
-      'id': 'ATT-002',
-      'empId': 'EMP-102',
-      'empName': 'د. سارة فهد القحطاني',
-      'role': 'أخصائية مختبرات بيطرية',
-      'branch': 'فرع الرياض الرئيسي',
-      'checkIn': '08:45 ص',
-      'checkOut': '04:00 م',
-      'workHours': '7.25 ساعة',
-      'overtime': '0 ساعة',
-      'delay': '45 دقيقة',
-      'status': 'متأخر',
-      'notes': 'تأخير بعذر ازدحام مروري',
-    },
-    {
-      'id': 'ATT-003',
-      'empId': 'EMP-103',
-      'empName': 'م. خالد عبدالله الدوسري',
-      'role': 'مدير الفرع',
-      'branch': 'فرع جدة',
-      'checkIn': '07:55 ص',
-      'checkOut': '05:00 م',
-      'workHours': '9.0 ساعات',
-      'overtime': '1.0 ساعة',
-      'delay': '0 دقيقة',
-      'status': 'منظم',
-      'notes': 'اجتماع إدارة فنية',
-    },
-    {
-      'id': 'ATT-004',
-      'empId': 'EMP-104',
-      'empName': 'عمر عبد الرحمن الشمري',
-      'role': 'موظف استقبال وتنسيق',
-      'branch': 'فرع الرياض الرئيسي',
-      'checkIn': '--:--',
-      'checkOut': '--:--',
-      'workHours': '0 ساعة',
-      'overtime': '0 ساعة',
-      'delay': '0 دقيقة',
-      'status': 'في إجازة',
-      'notes': 'إجازة سنوية معتمدة',
-    },
-    {
-      'id': 'ATT-005',
-      'empId': 'EMP-105',
-      'empName': 'د. ياسر طارق الغامدي',
-      'role': 'جراح بيطري متخصص',
-      'branch': 'فرع الدمام',
-      'checkIn': '08:10 ص',
-      'checkOut': '04:30 م',
-      'workHours': '8.33 ساعة',
-      'overtime': '0.3 ساعة',
-      'delay': '10 دقائق',
-      'status': 'منظم',
-      'notes': 'عملية جراحية طارئة',
-    },
-    {
-      'id': 'ATT-006',
-      'empId': 'EMP-106',
-      'empName': 'ريم محمد المطيري',
-      'role': 'محاسبة صيدلية ومستودع',
-      'branch': 'فرع جدة',
-      'checkIn': '--:--',
-      'checkOut': '--:--',
-      'workHours': '0 ساعة',
-      'overtime': '0 ساعة',
-      'delay': '8 ساعات',
-      'status': 'غائب',
-      'notes': 'غائب بدون إذن مسبق',
-    },
-  ];
+  // سجلات الحضور مصدرها FinancialProvider (مرتبطة بالإجازات وكشف المرتبات)
+  List<Map<String, dynamic>> get _attendanceLogs {
+    final allLogs = context.read<FinancialProvider>().attendanceLogs;
+    if (_showAllDates) return allLogs;
+    final dateStr = SafeCast.formatDate(_selectedDate);
+    return allLogs
+        .where((l) => (l['date']?.toString() ?? dateStr) == dateStr)
+        .toList();
+  }
 
   @override
   void dispose() {
@@ -124,7 +50,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   }
 
   void _showManualAttendanceDialog() {
-    final empIdCtrl = TextEditingController();
+    final finProv = context.read<FinancialProvider>();
+    final employees = finProv.hrEmployees;
+    String? selectedEmpId = employees.isNotEmpty ? employees.first['id'].toString() : null;
     final checkInCtrl = TextEditingController(text: '08:00 ص');
     final checkOutCtrl = TextEditingController(text: '04:00 م');
     final notesCtrl = TextEditingController();
@@ -132,7 +60,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => ErpManagedControllers(controllers: [checkInCtrl, checkOutCtrl, notesCtrl], child: StatefulBuilder(
         builder: (context, setDialogState) {
           return Directionality(
             textDirection: TextDirection.rtl,
@@ -149,9 +77,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     child: const Icon(Icons.access_time_outlined, color: AppColors.primary),
                   ),
                   const SizedBox(width: 10),
-                  const Text(
-                    'تسجيل حضور / انصراف يدوي',
-                    style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
+                  const Expanded(
+                    child: Text(
+                      'تسجيل حضور / انصراف يدوي',
+                      style: TextStyle(fontFamily: 'TajawalM', fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -161,13 +91,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextField(
-                        controller: empIdCtrl,
+                      DropdownButtonFormField<String>(
+                        value: selectedEmpId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'اسم أو كود الموظف',
+                          labelText: 'الموظف',
                           prefixIcon: Icon(Icons.person_search, size: 18),
                           border: OutlineInputBorder(),
                         ),
+                        items: employees
+                            .map((e) => DropdownMenuItem(
+                                  value: e['id'].toString(),
+                                  child: Text('${e['name']} (${e['id']})', overflow: TextOverflow.ellipsis),
+                                ))
+                            .toList(),
+                        onChanged: (val) => setDialogState(() => selectedEmpId = val),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -234,27 +172,131 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () {
-                    if (empIdCtrl.text.isEmpty) return;
-
-                    setState(() {
-                      _attendanceLogs.insert(0, {
-                        'id': 'ATT-00${_attendanceLogs.length + 1}',
-                        'empId': 'EMP-NEW',
-                        'empName': empIdCtrl.text,
-                        'role': 'موظف',
-                        'branch': 'فرع الرياض الرئيسي',
-                        'checkIn': checkInCtrl.text,
-                        'checkOut': checkOutCtrl.text,
-                        'workHours': '8.0 ساعات',
-                        'overtime': '0 ساعة',
-                        'delay': '0 دقيقة',
-                        'status': selectedStatus,
-                        'notes': notesCtrl.text.isEmpty ? 'تسجيل يدوي من الإدارة' : notesCtrl.text,
-                      });
-                    });
-                    Navigator.pop(ctx);
+                    if (selectedEmpId == null) return;
+                    try {
+                      finProv.addAttendanceLog(
+                        empQuery: selectedEmpId!,
+                        checkIn: checkInCtrl.text,
+                        checkOut: checkOutCtrl.text,
+                        status: selectedStatus,
+                        notes: notesCtrl.text,
+                        date: _selectedDate,
+                      );
+                      Navigator.pop(ctx);
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: Colors.red),
+                      );
+                    }
                   },
                   child: const Text('حفظ السجل', style: TextStyle(fontFamily: 'TajawalM')),
+                ),
+              ],
+            ),
+          );
+        },
+      )),
+    );
+  }
+
+  String _currentTimeLabel() {
+    final now = DateTime.now();
+    final h12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final period = now.hour >= 12 ? 'م' : 'ص';
+    return '${h12.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} $period';
+  }
+
+  void _showLivePunchDialog() {
+    final finProv = context.read<FinancialProvider>();
+    final employees = finProv.hrEmployees;
+    if (employees.isEmpty) return;
+    String empId = employees.first['id'].toString();
+    String actionType = 'تسجيل حضور (Check-In)';
+    final timeStr = _currentTimeLabel();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: const Row(
+                children: [
+                  Icon(Icons.fingerprint, color: AppColors.primary, size: 28),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('جهاز البصمة وتسجيل الحضور المباشر', style: TextStyle(fontFamily: 'TajawalB', fontSize: 16)),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 440,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.access_time_filled, size: 36, color: AppColors.primary),
+                          const SizedBox(height: 6),
+                          Text('الوقت الحالي للنظام: $timeStr', style: const TextStyle(fontFamily: 'TajawalB', fontSize: 16)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      value: empId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'الموظف', border: OutlineInputBorder()),
+                      items: employees
+                          .map((e) => DropdownMenuItem(
+                                value: e['id'].toString(),
+                                child: Text('${e['name']} (${e['id']})', overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (val) => setDialogState(() => empId = val!),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: actionType,
+                      decoration: const InputDecoration(labelText: 'نوع العملية', border: OutlineInputBorder()),
+                      items: ['تسجيل حضور (Check-In)', 'تسجيل انصراف (Check-Out)']
+                          .map((t) => DropdownMenuItem(value: t, child: Text(t, style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13))))
+                          .toList(),
+                      onChanged: (val) => setDialogState(() => actionType = val!),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+                  onPressed: () {
+                    finProv.punchLiveAttendance(
+                      empId: empId,
+                      actionType: actionType,
+                      timeStr: timeStr,
+                      date: DateTime.now(),
+                    );
+                    final empName = employees.firstWhere((e) => e['id'] == empId)['name'];
+                    Navigator.pop(ctx);
+                    setState(() => _selectedDate = DateTime.now());
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('تم $actionType للموظف $empName بنجاح عند $timeStr'),
+                        backgroundColor: const Color(0xFF0F6224),
+                      ),
+                    );
+                  },
+                  child: const Text('تأكيد البصمة', style: TextStyle(fontFamily: 'TajawalB', color: Colors.white)),
                 ),
               ],
             ),
@@ -264,8 +306,81 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     );
   }
 
+  void _triggerFinancialAdjustment(Map<String, dynamic> log) {
+    final finProv = context.read<FinancialProvider>();
+    final isPenalty = log['status'] == 'غائب' || log['status'] == 'متأخر';
+    final alreadyApplied = log['adjustmentApplied'] == true;
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Icon(isPenalty ? Icons.remove_circle_outline : Icons.add_circle_outline,
+                  color: isPenalty ? Colors.red : Colors.green),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(isPenalty ? 'تسجيل خصم جزاء مالية' : 'تسجيل بونص مكافأة',
+                    style: const TextStyle(fontFamily: 'TajawalB', fontSize: 16)),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('الموظف: ${log['empName']} (${log['empId']})', style: const TextStyle(fontFamily: 'TajawalB')),
+              Text('حالة اليوم: ${log['status']} - ${log['notes']}',
+                  style: const TextStyle(fontFamily: 'TajawalR', color: AppColors.textGray)),
+              const SizedBox(height: 12),
+              Text(
+                alreadyApplied
+                    ? 'تم ترحيل هذه المعاملة إلى كشف المرتبات مسبقاً.'
+                    : (isPenalty
+                        ? 'سيتم ترحيل قيد الخصم إلى كشف مرتبات الموظف لهذا الشهر.'
+                        : 'سيتم إضافة البونص إلى كشف مرتبات الموظف لهذا الشهر.'),
+                style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isPenalty ? Colors.red : const Color(0xFF0F6224),
+              ),
+              onPressed: alreadyApplied
+                  ? null
+                  : () {
+                      try {
+                        finProv.applyAttendanceAdjustment(log['id'].toString());
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('تم تسجيل المعاملة بنجاح وترحيلها لشاشة كشف المرتبات (Payroll)'),
+                            backgroundColor: Color(0xFF0F6224),
+                          ),
+                        );
+                      } catch (e) {
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString().replaceAll('Exception: ', '')), backgroundColor: Colors.red),
+                        );
+                      }
+                    },
+              child: const Text('تأكيد وترحيل', style: TextStyle(fontFamily: 'TajawalB', color: Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    context.watch<FinancialProvider>();
     final filtered = _filteredLogs;
     final totalCount = _attendanceLogs.length;
     final presentCount = _attendanceLogs.where((l) => l['status'] == 'منظم' || l['status'] == 'متأخر').length;
@@ -297,6 +412,82 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Quick Live Punch Banner
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.03),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, bannerConstraints) {
+                        final isNarrow = bannerConstraints.maxWidth < 520;
+                        final btn = ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          onPressed: _showLivePunchDialog,
+                          icon: const Icon(Icons.fingerprint, color: Colors.white, size: 18),
+                          label: const Text('تسجيل بصمة حية', style: TextStyle(fontFamily: 'TajawalB', color: Colors.white, fontSize: 12)),
+                        );
+                        final infoRow = Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppColors.primary.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.touch_app_outlined, color: AppColors.primary, size: 26),
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('محطة بصمة الحضور والانصراف المباشرة (Live Punch Device)', style: TextStyle(fontFamily: 'TajawalB', fontSize: 14)),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'تسجيل حضور/انصراف سريع للموظفين والربط مع طلبات الإجازات المعتمدة والخصومات تلقائياً.',
+                                    style: TextStyle(fontFamily: 'TajawalR', fontSize: 11.5, color: AppColors.textGray),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                        if (isNarrow) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              infoRow,
+                              const SizedBox(height: 10),
+                              Align(alignment: Alignment.centerLeft, child: btn),
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: infoRow),
+                            const SizedBox(width: 12),
+                            btn,
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
                   // KPI Stat Cards Row
                   LayoutBuilder(builder: (context, constraints) {
                     final isMobile = constraints.maxWidth < 700;
@@ -346,12 +537,15 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFE5E7EB)),
                     ),
-                    child: Row(
-                      children: [
+                    child: LayoutBuilder(builder: (context, constraints) {
+                      final isMobile = constraints.maxWidth < 620;
+                      final dateAndBtn = [
                         const Icon(Icons.calendar_today, size: 18, color: AppColors.primary),
                         const SizedBox(width: 8),
-                        Text(
-                          'التاريخ: ${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}',
+                          Text(
+                          _showAllDates
+                              ? 'التاريخ: عرض جميع الأيام (${_attendanceLogs.length} سجل)'
+                              : 'التاريخ: ${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}',
                           style: const TextStyle(fontFamily: 'TajawalM', fontSize: 13, fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(width: 12),
@@ -368,23 +562,90 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               lastDate: DateTime(2030),
                             );
                             if (picked != null) {
-                              setState(() => _selectedDate = picked);
+                              setState(() {
+                                _selectedDate = picked;
+                                _showAllDates = false;
+                              });
                             }
                           },
                           icon: const Icon(Icons.edit_calendar, size: 16, color: AppColors.primary),
                           label: const Text('تغيير اليوم', style: TextStyle(fontFamily: 'TajawalM', color: AppColors.primary)),
                         ),
-                        const Spacer(),
-                        const Text('حالة الحضور: ', style: TextStyle(fontFamily: 'TajawalR', fontSize: 12)),
-                        DropdownButton<String>(
-                          value: _selectedStatusFilter,
-                          underline: const SizedBox(),
-                          style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
-                          items: _statusOptions.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                          onChanged: (val) => setState(() => _selectedStatusFilter = val!),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            backgroundColor: _showAllDates
+                                ? AppColors.primary.withValues(alpha: 0.1)
+                                : null,
+                            side: BorderSide(
+                              color: _showAllDates
+                                  ? AppColors.primary
+                                  : Colors.grey.shade400,
+                            ),
+                          ),
+                          onPressed: () =>
+                              setState(() => _showAllDates = !_showAllDates),
+                          icon: Icon(
+                            _showAllDates
+                                ? Icons.today_outlined
+                                : Icons.date_range_outlined,
+                            size: 16,
+                            color: AppColors.primary,
+                          ),
+                          label: Text(
+                            _showAllDates ? 'تحديد يوم واحد' : 'عرض كل الأيام',
+                            style: const TextStyle(
+                              fontFamily: 'TajawalM',
+                              fontSize: 12,
+                              color: AppColors.primary,
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
+                      ];
+                      final filterRow = Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('حالة الحضور: ', style: TextStyle(fontFamily: 'TajawalR', fontSize: 12)),
+                          DropdownButton<String>(
+                            value: _selectedStatusFilter,
+                            underline: const SizedBox(),
+                            style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                            items: _statusOptions.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                            onChanged: (val) => setState(() => _selectedStatusFilter = val!),
+                          ),
+                        ],
+                      );
+                      if (isMobile) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: dateAndBtn,
+                            ),
+                            const SizedBox(height: 8),
+                            filterRow,
+                          ],
+                        );
+                      }
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: dateAndBtn,
+                          ),
+                          filterRow,
+                        ],
+                      );
+                    }),
                   ),
 
                   const SizedBox(height: 20),
@@ -418,7 +679,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           DataColumn(label: Text('ساعات العمل', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('التأخير / الإضافي', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
                           DataColumn(label: Text('الحالة', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('ملاحظات', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('ملاحظات والربط بالإجازة', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('إجراء البونص/الخصم', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold))),
                         ],
                         rows: filtered.map((log) {
                           Color badgeColor;
@@ -482,6 +744,35 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                               ),
                               DataCell(
                                 Text(log['notes'], style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11.5, color: AppColors.textGray)),
+                              ),
+                              DataCell(
+                                log['linkedAction'] != null && log['status'] != 'في إجازة'
+                                    ? OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          side: BorderSide(
+                                            color: log['status'] == 'غائب' || log['status'] == 'متأخر' ? Colors.red : const Color(0xFF0F6224),
+                                          ),
+                                        ),
+                                        onPressed: () => _triggerFinancialAdjustment(log),
+                                        icon: Icon(
+                                          log['status'] == 'غائب' || log['status'] == 'متأخر' ? Icons.remove_circle : Icons.add_circle,
+                                          size: 14,
+                                          color: log['status'] == 'غائب' || log['status'] == 'متأخر' ? Colors.red : const Color(0xFF0F6224),
+                                        ),
+                                        label: Text(
+                                          log['linkedAction'],
+                                          style: TextStyle(
+                                            fontFamily: 'TajawalR',
+                                            fontSize: 10.5,
+                                            color: log['status'] == 'غائب' || log['status'] == 'متأخر' ? Colors.red : const Color(0xFF0F6224),
+                                          ),
+                                        ),
+                                      )
+                                    : Text(
+                                        log['status'] == 'في إجازة' ? 'إجازة معتمدة' : '--',
+                                        style: const TextStyle(fontFamily: 'TajawalR', fontSize: 11, color: AppColors.textGray),
+                                      ),
                               ),
                             ],
                           );

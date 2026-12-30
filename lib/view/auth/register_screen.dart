@@ -8,7 +8,6 @@ import '../../compnanet/custom_dropdown.dart';
 import '../../compnanet/custom_date_picker.dart';
 import '../../compnanet/primary_button.dart';
 import '../../prov/auth_provider.dart';
-import 'login.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -35,8 +34,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _submitRegister(BuildContext context, AuthProvider provider) async {
     if (_formKey.currentState!.validate()) {
+      provider.clearError();
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
+      final successMsg = context.translate('snack_register_success');
       bool success = await provider.register(
         name: _nameController.text.trim(),
         type: provider.selectedType ?? '',
@@ -45,20 +46,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
         phone: _phoneController.text.trim(),
         password: _passwordController.text,
       );
-      if (success && mounted) {
+      if (!mounted) return;
+      if (success) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              context.translate('snack_register_success'),
+              successMsg,
               textAlign: TextAlign.center,
               style: const TextStyle(fontFamily: 'TajawalM'),
             ),
             backgroundColor: AppColors.primary,
           ),
         );
-        navigator.pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const Login()),
-          (route) => false,
+        navigator.pushNamedAndRemoveUntil('/home', (route) => false);
+      } else {
+        showAuthErrorSnackBar(
+          this.context,
+          provider.lastError ?? 'تعذر إنشاء الحساب، يرجى مراجعة البيانات',
         );
       }
     }
@@ -79,7 +83,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Welcome Text
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
                 Text(
                   context.translate('welcome_title'),
@@ -90,7 +97,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     color: AppColors.textDark,
                   ),
                 ),
-                const SizedBox(width: 8),
                 const Text('👋', style: TextStyle(fontSize: 28)),
               ],
             ),
@@ -114,7 +120,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               prefixIcon: const Icon(Icons.person_outline_rounded,
                   color: AppColors.primary, size: 20),
               validator: (value) {
-                if (value == null || value.isEmpty) return context.translate('val_enter_name');
+                if (value == null || value.trim().length < 2) return context.translate('val_enter_name');
                 return null;
               },
             ),
@@ -172,8 +178,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               prefixIcon: const Icon(Icons.mail_outline_rounded,
                   color: AppColors.primary, size: 20),
               validator: (value) {
-                if (value == null || value.isEmpty) return context.translate('val_enter_email');
-                if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value)) {
+                final clean = value?.trim() ?? '';
+                if (clean.isEmpty) return context.translate('val_enter_email');
+                if (!RegExp(r'^[\w.+\-]+@([\w\-]+\.)+[\w\-]{2,}$').hasMatch(clean)) {
                   return context.translate('val_valid_email');
                 }
                 return null;
@@ -189,7 +196,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               prefixIcon: const Icon(Icons.phone_outlined,
                   color: AppColors.primary, size: 20),
               validator: (value) {
-                if (value == null || value.isEmpty) return context.translate('val_enter_phone');
+                final clean = value?.trim() ?? '';
+                if (clean.isEmpty || !RegExp(r'^[0-9+\-\s]{7,20}$').hasMatch(clean)) {
+                  return context.translate('val_enter_phone');
+                }
                 return null;
               },
             ),
@@ -214,41 +224,54 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ),
               validator: (value) {
-                if (value == null || value.isEmpty) return context.translate('val_enter_password');
-                if (value.length < 6) return context.translate('val_password_length');
+                if (value == null || value.trim().isEmpty) return context.translate('val_enter_password');
+                if (value.trim().length < 6) return context.translate('val_password_length');
                 return null;
               },
             ),
             const SizedBox(height: 20),
 
             // Already have account link
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  context.translate('already_have_account'),
-                  style: const TextStyle(
-                    fontFamily: 'TajawalR',
-                    fontSize: 14,
-                    color: AppColors.textGray,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => Navigator.pop(context),
-                  child: Text(
-                    context.translate('login_btn'),
+            Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    context.translate('already_have_account'),
                     style: const TextStyle(
-                      fontFamily: 'TajawalM',
+                      fontFamily: 'TajawalR',
                       fontSize: 14,
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.underline,
+                      color: AppColors.textGray,
                     ),
                   ),
-                ),
-              ],
+                  GestureDetector(
+                    onTap: () {
+                      authProvider.clearError();
+                      Navigator.pop(context);
+                    },
+                    child: Text(
+                      context.translate('login_btn'),
+                      style: const TextStyle(
+                        fontFamily: 'TajawalM',
+                        fontSize: 14,
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.bold,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 32),
+
+            AuthErrorBanner(
+              errorMessage: authProvider.lastError,
+              onDismiss: authProvider.clearError,
+            ),
 
             // Register Button
             Center(

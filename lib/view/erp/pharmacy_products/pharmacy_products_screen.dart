@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../compnanet/barcode_scanner_widgets.dart';
 import '../../../prov/veterinary_provider.dart';
 import '../erp_shared_widgets.dart';
 
@@ -27,6 +28,13 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
     final nameCtrl = TextEditingController(text: old?['name']);
     final activeIngredientsCtrl = TextEditingController(text: old?['activeIngredients']);
     final skuCtrl = TextEditingController(text: old?['sku']);
+    final barcodeCtrl = TextEditingController(
+      text: (old?['barcode'] ?? '').toString().isNotEmpty
+          ? old!['barcode'].toString()
+          : VeterinaryProvider.generateEan13Barcode('PRD-${DateTime.now().millisecondsSinceEpoch}'),
+    );
+    final categoryCtrl = TextEditingController(text: old?['category']?.toString() ?? 'أدوية بيطرية');
+    final unitDosageCtrl = TextEditingController(text: old?['unitDosage']?.toString() ?? 'عبوة');
     final purchasePriceCtrl = TextEditingController(text: old != null ? '${old['purchasePrice']}' : '');
     final sellingPriceCtrl = TextEditingController(text: old != null ? '${old['sellingPrice']}' : '');
     
@@ -40,12 +48,24 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
 
     bool isActive = old?['isActive'] ?? true;
     final isEdit = old != null;
+    String? validationError;
 
     showDialog(
       context: ctx,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setS) => Directionality(
+      builder: (context) => ErpManagedControllers(
+        controllers: [
+          nameCtrl,
+          activeIngredientsCtrl,
+          skuCtrl,
+          barcodeCtrl,
+          categoryCtrl,
+          unitDosageCtrl,
+          purchasePriceCtrl,
+          sellingPriceCtrl,
+        ],
+        child: StatefulBuilder(
+          builder: (context, setS) => Directionality(
           textDirection: TextDirection.rtl,
           child: Dialog(
             backgroundColor: Colors.white,
@@ -144,15 +164,60 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
                           ),
                     const SizedBox(height: 12),
                     
-                    // SKU
-                    const Text(
-                      'كود SKU',
-                      style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                    // SKU و الباركود
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'كود SKU',
+                                style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                              ),
+                              const SizedBox(height: 6),
+                              ErpDialogField(
+                                controller: skuCtrl,
+                                hint: 'كود SKU',
+                                textDirection: TextDirection.ltr,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'الباركود (EAN-13)',
+                                style: TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: AppColors.textDark),
+                              ),
+                              const SizedBox(height: 6),
+                              ErpDialogField(
+                                controller: barcodeCtrl,
+                                hint: '6281001000...',
+                                textDirection: TextDirection.ltr,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                    ErpDialogField(controller: skuCtrl, hint: 'أدخل كود SKU للتحقق'),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ErpDialogField(controller: categoryCtrl, hint: 'التصنيف (أدوية بيطرية)'),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ErpDialogField(controller: unitDosageCtrl, hint: 'التركيز / الوحدة (500 ملغ)'),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
-                    
+
                     // Prices Row
                     Row(
                       children: [
@@ -168,7 +233,7 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
                               ErpDialogField(
                                 controller: purchasePriceCtrl,
                                 hint: '0.00',
-                                keyboardType: TextInputType.number,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 prefixIcon: Icons.payments_outlined,
                               ),
                             ],
@@ -187,7 +252,7 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
                               ErpDialogField(
                                 controller: sellingPriceCtrl,
                                 hint: '0.00',
-                                keyboardType: TextInputType.number,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 prefixIcon: Icons.payments_outlined,
                               ),
                             ],
@@ -195,51 +260,101 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 26),
+                    const SizedBox(height: 10),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('الصنف مفعل بالصيدلية', style: TextStyle(fontFamily: 'TajawalM', fontSize: 12.5)),
+                      value: isActive,
+                      activeColor: AppColors.primary,
+                      onChanged: (v) => setS(() => isActive = v),
+                    ),
+                    const SizedBox(height: 16),
+                    if (validationError != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          validationError!,
+                          style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: Colors.red),
+                        ),
+                      ),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         ErpDialogSubmitButton(
-                          onPressed: suppliers.isEmpty
-                              ? null
-                              : () {
-                                  final name = nameCtrl.text.trim();
-                                  final activeIngredients = activeIngredientsCtrl.text.trim();
-                                  final supplier = selectedSupplier ?? 'غير محدد';
-                                  final sku = skuCtrl.text.trim();
-                                  final purchasePrice = double.tryParse(purchasePriceCtrl.text.trim()) ?? 0.0;
-                                  final sellingPrice = double.tryParse(sellingPriceCtrl.text.trim()) ?? 0.0;
+                          onPressed: () {
+                            final name = nameCtrl.text.trim();
+                            final activeIngredients = activeIngredientsCtrl.text.trim();
+                            final supplier = selectedSupplier ?? 'غير محدد';
+                            final sku = skuCtrl.text.trim();
+                            final barcode = barcodeCtrl.text.trim();
+                            final category = categoryCtrl.text.trim();
+                            final unitDosage = unitDosageCtrl.text.trim();
+                            final parsedPurchase = double.tryParse(normalizeAsciiDigits(purchasePriceCtrl.text));
+                            final parsedSelling = double.tryParse(normalizeAsciiDigits(sellingPriceCtrl.text));
 
-                                  if (name.isNotEmpty) {
-                                    final provider = ctx.read<VeterinaryProvider>();
-                                    if (isEdit && index != null) {
-                                      provider.updatePharmacyProduct(
-                                        index,
-                                        name,
-                                        activeIngredients,
-                                        supplier,
-                                        sku,
-                                        purchasePrice,
-                                        sellingPrice,
-                                        isActive,
-                                      );
-                                    } else {
-                                      provider.addPharmacyProduct(
-                                        name,
-                                        activeIngredients,
-                                        supplier,
-                                        sku,
-                                        purchasePrice,
-                                        sellingPrice,
-                                        isActive,
-                                      );
-                                    }
-                                    setState(() {
-                                      _currentPage = 1;
-                                    });
-                                    Navigator.of(context).pop();
-                                  }
-                                },
+                            if (name.isEmpty) {
+                              setS(() => validationError = 'يرجى إدخال اسم صنف العلاج');
+                              return;
+                            }
+                            if (parsedPurchase == null || parsedPurchase < 0 || parsedSelling == null || parsedSelling <= 0) {
+                              setS(() => validationError = 'يرجى إدخال أسعار شراء وبيع صالحة وموجبة');
+                              return;
+                            }
+                            if (parsedSelling < parsedPurchase) {
+                              setS(() => validationError = 'سعر البيع يجب أن يكون أكبر من أو يساوي سعر الشراء');
+                              return;
+                            }
+                            final provider = ctx.read<VeterinaryProvider>();
+                            if (sku.isNotEmpty) {
+                              final duplicateIdx = provider.pharmacyProductsList.indexWhere(
+                                (p) => (p['sku'] ?? '').toString().trim().toLowerCase() == sku.toLowerCase(),
+                              );
+                              if (duplicateIdx != -1 && (!isEdit || duplicateIdx != index)) {
+                                setS(() => validationError = 'كود SKU ($sku) مستخدم لصنف آخر بالفعل');
+                                return;
+                              }
+                            }
+
+                            if (isEdit && index != null) {
+                              provider.updatePharmacyProduct(
+                                index,
+                                name,
+                                activeIngredients,
+                                supplier,
+                                sku,
+                                parsedPurchase,
+                                parsedSelling,
+                                isActive,
+                                barcode: barcode,
+                                category: category,
+                                unitDosage: unitDosage,
+                              );
+                            } else {
+                              provider.addPharmacyProduct(
+                                name,
+                                activeIngredients,
+                                supplier,
+                                sku,
+                                parsedPurchase,
+                                parsedSelling,
+                                isActive,
+                                barcode: barcode,
+                                category: category,
+                                unitDosage: unitDosage,
+                              );
+                            }
+                            setState(() {
+                              _currentPage = 1;
+                            });
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(
+                                content: Text(isEdit ? 'تم تحديث بيانات العلاج بنجاح' : 'تمت إضافة العلاج بنجاح'),
+                                backgroundColor: const Color(0xFF0F6224),
+                              ),
+                            );
+                          },
                         ),
                         if (isEdit && index != null) ...[
                           const SizedBox(width: 12),
@@ -277,6 +392,7 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -308,8 +424,13 @@ class _PharmacyProductsScreenState extends State<PharmacyProductsScreen> {
       final ingredients = p['activeIngredients']?.toLowerCase() ?? '';
       final supplier = p['supplier']?.toLowerCase() ?? '';
       final sku = p['sku']?.toLowerCase() ?? '';
+      final barcode = (p['barcode'] ?? '').toString().toLowerCase();
       final query = _searchQuery.toLowerCase();
-      return name.contains(query) || ingredients.contains(query) || supplier.contains(query) || sku.contains(query);
+      return name.contains(query) ||
+          ingredients.contains(query) ||
+          supplier.contains(query) ||
+          sku.contains(query) ||
+          barcode.contains(query);
     }).toList();
 
     final int totalPages = (filtered.length / _itemsPerPage).ceil().clamp(1, 9999);
@@ -480,24 +601,33 @@ class _PharmacyProductCard extends StatelessWidget {
                   ),
                 ],
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                   _buildInfoRow('المورد :', Text(
                     product['supplier'] ?? '',
                     style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: AppColors.textDark),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   )),
+                  const SizedBox(height: 4),
                   _buildInfoRow('SKU :', Text(
                     product['sku'] ?? '',
                     style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: AppColors.textDark),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   )),
+                  if ((product['barcode'] ?? '').toString().trim().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    _buildInfoRow('الباركود :', BarcodeBadgeWidget(barcode: product['barcode'].toString(), compact: true)),
+                  ],
+                  const SizedBox(height: 4),
                   _buildInfoRow('سعر الشراء :', _buildPriceBadge(product['purchasePrice'], isPurchase: true)),
+                  const SizedBox(height: 4),
                   _buildInfoRow('سعر البيع :', _buildPriceBadge(product['sellingPrice'], isPurchase: false)),
                 ],
+                ),
               ),
             ),
           ),
@@ -508,35 +638,42 @@ class _PharmacyProductCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               // Switch + Status Text
-              Row(
-                children: [
-                  Transform.scale(
-                    scale: 0.75,
-                    child: Switch(
-                      value: isActive,
-                      onChanged: (_) => onToggleStatus(),
-                      activeThumbColor: AppColors.primary,
-                      activeTrackColor: AppColors.primary.withValues(alpha: 0.4),
-                      inactiveThumbColor: Colors.white,
-                      inactiveTrackColor: Colors.grey[300],
+              Expanded(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Transform.scale(
+                      scale: 0.75,
+                      child: Switch(
+                        value: isActive,
+                        onChanged: (_) => onToggleStatus(),
+                        activeThumbColor: AppColors.primary,
+                        activeTrackColor: AppColors.primary.withValues(alpha: 0.4),
+                        inactiveThumbColor: Colors.white,
+                        inactiveTrackColor: Colors.grey[300],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    isActive ? 'فعال' : 'غير فعال',
-                    style: TextStyle(
-                      fontFamily: 'TajawalM',
-                      fontSize: 12.5,
-                      color: isActive ? AppColors.primary : AppColors.textGray,
-                      fontWeight: FontWeight.bold,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        isActive ? 'فعال' : 'غير فعال',
+                        style: TextStyle(
+                          fontFamily: 'TajawalM',
+                          fontSize: 12.5,
+                          color: isActive ? AppColors.primary : AppColors.textGray,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 6),
               // Label
               const Text(
                 'حالة العلاج :',
-                style: TextStyle(fontFamily: 'TajawalR', fontSize: 12.5, color: AppColors.textGray),
+                style: TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray),
               ),
             ],
           ),
@@ -549,13 +686,17 @@ class _PharmacyProductCard extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        valueWidget,
-        Text(
-          label,
-          style: const TextStyle(
-            fontFamily: 'TajawalR',
-            fontSize: 11.5,
-            color: AppColors.textGray,
+        Flexible(child: valueWidget),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'TajawalR',
+              fontSize: 11.5,
+              color: AppColors.textGray,
+            ),
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
@@ -564,40 +705,43 @@ class _PharmacyProductCard extends StatelessWidget {
 
   Widget _buildPriceBadge(dynamic price, {required bool isPurchase}) {
     final double val = double.tryParse('$price') ?? 0.0;
-    final String formattedVal = val.toStringAsFixed(0);
+    final String formattedVal = val == val.roundToDouble() ? val.toStringAsFixed(0) : val.toStringAsFixed(2);
     
     final Color bgColor = isPurchase ? const Color(0xFFFDE8E8) : const Color(0xFFDEF7EC);
     final Color textColor = isPurchase ? const Color(0xFF9B1C1C) : const Color(0xFF03543F);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '﷼',
-            style: TextStyle(
-              fontFamily: 'TajawalM',
-              fontSize: 11,
-              color: textColor,
-              fontWeight: FontWeight.bold,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '﷼',
+              style: TextStyle(
+                fontFamily: 'TajawalM',
+                fontSize: 11,
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            formattedVal,
-            style: TextStyle(
-              fontFamily: 'TajawalM',
-              fontSize: 11,
-              color: textColor,
-              fontWeight: FontWeight.bold,
+            const SizedBox(width: 4),
+            Text(
+              formattedVal,
+              style: TextStyle(
+                fontFamily: 'TajawalM',
+                fontSize: 11,
+                color: textColor,
+                fontWeight: FontWeight.bold,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -20,8 +20,9 @@ class CustomDropdown<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<T>(
-      // ignore: deprecated_member_use
-      value: value,
+      key: ValueKey<T?>(value),
+      initialValue: value,
+      isExpanded: true,
       items: items,
       onChanged: onChanged,
       validator: validator,

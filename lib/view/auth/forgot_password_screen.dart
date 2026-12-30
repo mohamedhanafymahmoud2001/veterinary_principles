@@ -27,14 +27,21 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   void _submitForgotPassword(BuildContext context, AuthProvider provider) async {
     if (_formKey.currentState!.validate()) {
+      provider.clearError();
       final navigator = Navigator.of(context);
       final email = _emailController.text.trim();
       bool success = await provider.sendOtp(email);
-      if (success && mounted) {
+      if (!mounted) return;
+      if (success) {
         navigator.push(
           MaterialPageRoute(
             builder: (_) => OtpScreen(email: email),
           ),
+        );
+      } else {
+        showAuthErrorSnackBar(
+          this.context,
+          provider.lastError ?? 'تعذر إرسال رمز التحقق',
         );
       }
     }
@@ -87,16 +94,22 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 size: 20,
               ),
               validator: (value) {
-                if (value == null || value.isEmpty) {
+                final clean = value?.trim() ?? '';
+                if (clean.isEmpty) {
                   return context.translate('val_enter_email');
                 }
-                if (!RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(value)) {
+                if (!RegExp(r'^[\w.+\-]+@([\w\-]+\.)+[\w\-]{2,}$').hasMatch(clean)) {
                   return context.translate('val_valid_email');
                 }
                 return null;
               },
             ),
             const SizedBox(height: 60),
+
+            AuthErrorBanner(
+              errorMessage: authProvider.lastError,
+              onDismiss: authProvider.clearError,
+            ),
 
             // Submit Button
             Center(

@@ -1,9 +1,15 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../compnanet/app_colors.dart';
 import '../../../compnanet/app_navbar.dart';
 import '../../../compnanet/app_footer.dart';
 import '../../../compnanet/section_header.dart';
 import '../../../compnanet/animated_section.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../prov/website_settings_provider.dart';
+import '../blog/article_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,6 +24,8 @@ class _HomeScreenState extends State<HomeScreen>
   late Animation<double> _heroFade;
   late Animation<Offset> _heroSlide;
   final ScrollController _scrollController = ScrollController();
+  Timer? _heroTimer;
+  bool _showMoreReviews = false;
 
   @override
   void initState() {
@@ -31,13 +39,14 @@ class _HomeScreenState extends State<HomeScreen>
       begin: const Offset(0, 0.12),
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _heroController, curve: Curves.easeOut));
-    Future.delayed(const Duration(milliseconds: 200), () {
+    _heroTimer = Timer(const Duration(milliseconds: 200), () {
       if (mounted) _heroController.forward();
     });
   }
 
   @override
   void dispose() {
+    _heroTimer?.cancel();
     _heroController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -45,33 +54,30 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: Column(
-          children: [
-            const AppNavbar(currentIndex: 0),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    _buildHeroSection(),
-                    _buildAboutSection(),
-                    _buildFeaturesSection(),
-                    _buildServicesSection(),
-                    _buildArticlesSection(),
-                    _buildTestimonialsSection(),
-                    _buildCtaBanner(),
-                    _buildAppDownloadSection(),
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 0),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  _buildHeroSection(),
+                  _buildAboutSection(),
+                  _buildFeaturesSection(),
+                  _buildServicesSection(),
+                  _buildArticlesSection(),
+                  _buildTestimonialsSection(),
+                  _buildCtaBanner(),
+                  _buildAppDownloadSection(),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -80,13 +86,25 @@ class _HomeScreenState extends State<HomeScreen>
   // 1. HERO SECTION
   // ─────────────────────────────────────────────
   Widget _buildHeroSection() {
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+    final heroTitle = webProv?.bannerTitle ?? 'مرحباً بكم في مركزنا البيطري';
+    final heroSubtitle =
+        webProv?.bannerDescription ?? 'رعاية متكاملة لحيوانك من خلال خدماتنا المتخصصة';
+
     return Container(
       width: double.infinity,
       height: 520,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
+        color: AppColors.primary,
         image: DecorationImage(
-          image: AssetImage('assets/images/Cover.png'),
+          image: const AssetImage('assets/images/Cover.png'),
           fit: BoxFit.cover,
+          onError: (_, __) {},
         ),
       ),
       child: Container(
@@ -112,10 +130,10 @@ class _HomeScreenState extends State<HomeScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'مرحباً بكم في مركزنا البيطري',
+                        Text(
+                          heroTitle,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontFamily: 'TajawalM',
                             fontSize: 38,
                             fontWeight: FontWeight.bold,
@@ -124,10 +142,10 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         const SizedBox(height: 16),
-                        const Text(
-                          'رعاية متكاملة لحيوانك من خلال خدماتنا المتخصصة',
+                        Text(
+                          heroSubtitle,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontFamily: 'TajawalR',
                             fontSize: 17,
                             color: Colors.white70,
@@ -135,7 +153,9 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                         const SizedBox(height: 32),
-                        _HeroCTAButton(),
+                        _HeroCTAButton(
+                          onPressed: () => Navigator.of(context).pushNamed('/contact'),
+                        ),
                       ],
                     ),
                   ),
@@ -150,11 +170,32 @@ class _HomeScreenState extends State<HomeScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _buildSocialIcon(Icons.facebook),
+                    _buildSocialIcon(
+                      Icons.phone_outlined,
+                      tooltip: ClinicIdentity.phone,
+                      onTap: () => _launchExternalUri(
+                        Uri(scheme: 'tel', path: ClinicIdentity.phone.replaceAll(' ', '')),
+                        fallbackMessage: 'اتصل بنا: ${ClinicIdentity.phone}',
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    _buildSocialIcon(Icons.camera_alt_outlined),
+                    _buildSocialIcon(
+                      Icons.language_outlined,
+                      tooltip: ClinicIdentity.website,
+                      onTap: () => _launchExternalUri(
+                        Uri.parse(ClinicIdentity.website),
+                        fallbackMessage: ClinicIdentity.website,
+                      ),
+                    ),
                     const SizedBox(height: 16),
-                    _buildSocialIcon(Icons.alternate_email),
+                    _buildSocialIcon(
+                      Icons.alternate_email,
+                      tooltip: ClinicIdentity.email,
+                      onTap: () => _launchExternalUri(
+                        Uri(scheme: 'mailto', path: ClinicIdentity.email),
+                        fallbackMessage: ClinicIdentity.email,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -162,71 +203,65 @@ class _HomeScreenState extends State<HomeScreen>
             Positioned(
               left: 30,
               bottom: 30,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: InkWell(
+                  onTap: () => Navigator.of(context).pushReplacementNamed('/about'),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.2),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.15),
-                      blurRadius: 15,
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.2),
                       ),
-                      child: Image.asset(
-                        'assets/images/Google Maps.png',
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          "نتشرف بزيارتك لنا في فروعنا",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontFamily: 'TajawalM',
-                            fontSize: 13,
-                            // fontWeight: FontWeight.bold,
-                          ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 15,
                         ),
-                        const SizedBox(height: 2),
-                        // const Text(
-                        //   "المملكه العربية السعودية",
-                        //   style: TextStyle(
-                        //     color: Colors.white70,
-                        //     fontFamily: 'TajawalR',
-                        //     fontSize: 10,
-                        //   ),
-                        // ),
-                        // const SizedBox(height: 6),
-                        // Row(
-                        //   children: const [
-                        //     Icon(Icons.apple, color: Colors.white, size: 14),
-                        //     SizedBox(width: 8),
-                        //     Icon(Icons.play_arrow_rounded, color: Colors.white, size: 14),
-                        //   ],
-                        // ),
                       ],
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Image.asset(
+                            'assets/images/Google Maps.png',
+                            width: 44,
+                            height: 44,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.location_on,
+                              color: AppColors.primary,
+                              size: 32,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'نتشرف بزيارتك\nلنا في فروعنا',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontFamily: 'TajawalM',
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -236,15 +271,46 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _buildSocialIcon(IconData icon) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white54),
+  Future<void> _launchExternalUri(Uri uri, {required String fallbackMessage}) async {
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fallbackMessage, style: const TextStyle(fontFamily: 'TajawalM'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(fallbackMessage, style: const TextStyle(fontFamily: 'TajawalM'))),
+        );
+      }
+    }
+  }
+
+  Widget _buildSocialIcon(
+    IconData icon, {
+    required VoidCallback onTap,
+    String? tooltip,
+  }) {
+    return Tooltip(
+      message: tooltip ?? '',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white54),
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+        ),
       ),
-      child: Icon(icon, color: Colors.white, size: 20),
     );
   }
 
@@ -282,6 +348,16 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildAboutImage() {
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+    final imgs = webProv?.aboutImages ?? const ['assets/images/center.png', 'assets/images/center2.png'];
+    final mainImg = imgs.isNotEmpty ? imgs.first : 'assets/images/center.png';
+    final subImg = imgs.length > 1 ? imgs[1] : mainImg;
+
     return AnimatedSection(
       delay: const Duration(milliseconds: 100),
       child: SizedBox(
@@ -310,8 +386,12 @@ class _HomeScreenState extends State<HomeScreen>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: Image.asset(
-                  'assets/images/center.png',
+                  mainImg,
                   fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    color: AppColors.inputBackground,
+                    child: const Icon(Icons.local_hospital_outlined, size: 64, color: AppColors.textGray),
+                  ),
                 ),
               ),
             ),
@@ -333,8 +413,12 @@ class _HomeScreenState extends State<HomeScreen>
                   ],
                 ),
                 child: Image.asset(
-                  'assets/images/center2.png',
+                  subImg,
                   fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    color: AppColors.inputBackground,
+                    child: const Icon(Icons.pets_outlined, size: 40, color: AppColors.textGray),
+                  ),
                 ),
               ),
             ),
@@ -345,14 +429,26 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildAboutText() {
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+    final aboutTitle = webProv?.aboutTitle ?? 'نبذة عن الشركة';
+    final aboutDesc = webProv?.aboutDescription ??
+        '${ClinicIdentity.companyLegalNameAr} متخصصة في تقديم أحدث الخدمات والتحاليل الطبية البيطرية ورعاية الثروة الحيوانية عبر مختبر وعيادات وصيدلية ${ClinicIdentity.nameAr}.';
+    final animalsTarget = webProv?.animalsCount ?? 200;
+    final yearsTarget = webProv?.yearsExperience ?? 8;
+
     return AnimatedSection(
       delay: const Duration(milliseconds: 250),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'نبذة عن الشركة',
-            style: TextStyle(
+          Text(
+            aboutTitle,
+            style: const TextStyle(
               fontFamily: 'TajawalM',
               fontSize: 28,
               fontWeight: FontWeight.bold,
@@ -382,9 +478,9 @@ class _HomeScreenState extends State<HomeScreen>
             ],
           ),
           const SizedBox(height: 20),
-          const Text(
-            'شركة المحتوى المشترك للخدمات الطبية البيطرية هي شركة متخصصة في تقديم أحدث الخدمات والتحاليل الطبية البيطرية من الفحوصات الطبية المتقدمة والتحاليل المخبرية الدقيقة ورعاية الثروة الحيوانية من خلال مختبر المبادئ البيطرية الحديثة والتكنولوجيا الطبية.',
-            style: TextStyle(
+          Text(
+            aboutDesc,
+            style: const TextStyle(
               fontFamily: 'TajawalR',
               fontSize: 14,
               color: AppColors.textGray,
@@ -392,12 +488,12 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           const SizedBox(height: 32),
-          // Stats Row (RTL displays from right to left: +200 on right, +8 center, 7/24 left)
+          // Stats Row
           Row(
             children: [
-              _buildStatBox(label: 'عميل سعيد', target: 200, suffix: '+'),
+              _buildStatBox(label: 'حالة مسجلة', target: animalsTarget, suffix: '+'),
               const SizedBox(width: 16),
-              _buildStatBox(label: 'سنوات من الخبرة', target: 8, prefix: '+'),
+              _buildStatBox(label: 'سنوات من الخبرة', target: yearsTarget, prefix: '+'),
               const SizedBox(width: 16),
               _buildStatBox(
                 label: 'فريق العناية',
@@ -478,30 +574,49 @@ class _HomeScreenState extends State<HomeScreen>
   // 3. FEATURES SECTION
   // ─────────────────────────────────────────────
   Widget _buildFeaturesSection() {
-    final features = [
-      _FeatureItem(
-        number: '01',
-        title: 'المختبر',
-        desc: 'تحاليل وفحوصات مخبرية دقيقة وأجهزة حديثة',
-      ),
-      _FeatureItem(
-        number: '02',
-        title: 'العيادة',
-        desc: 'رعاية متكاملة وعناية طبية متخصصة لحيوانك',
-      ),
-      _FeatureItem(
-        number: '03',
-        title: 'الصيدلية',
-        desc: 'توفير الأدوية واللقاحات البيطرية ذات الجودة العالية',
-      ),
-    ];
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+
+    final features = (webProv != null && webProv.coreServices.isNotEmpty)
+        ? webProv.coreServices.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final s = entry.value;
+            return _FeatureItem(
+              number: (idx + 1).toString().padLeft(2, '0'),
+              title: (s['title'] ?? '').toString(),
+              desc: (s['description'] ?? '').toString(),
+            );
+          }).toList()
+        : [
+            _FeatureItem(
+              number: '01',
+              title: 'المختبر',
+              desc: 'تحاليل وفحوصات مخبرية دقيقة وأجهزة حديثة',
+            ),
+            _FeatureItem(
+              number: '02',
+              title: 'العيادة',
+              desc: 'رعاية متكاملة وعناية طبية متخصصة لحيوانك',
+            ),
+            _FeatureItem(
+              number: '03',
+              title: 'الصيدلية',
+              desc: 'توفير الأدوية واللقاحات البيطرية ذات الجودة العالية',
+            ),
+          ];
 
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
+        color: AppColors.darkBackground,
         image: DecorationImage(
           image: const AssetImage('assets/images/System Services.png'),
           fit: BoxFit.cover,
+          onError: (_, __) {},
           colorFilter: ColorFilter.mode(
             Colors.black.withValues(alpha: 0.25),
             BlendMode.darken,
@@ -541,7 +656,14 @@ class _HomeScreenState extends State<HomeScreen>
   // 4. SERVICES SECTION
   // ─────────────────────────────────────────────
   Widget _buildServicesSection() {
-    final services = [
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+
+    final fallbackServices = [
       _ServicePlan(
         title: 'الفحص الشامل',
         price: '3000',
@@ -554,23 +676,23 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
       _ServicePlan(
-        title: 'تحليل المالطية',
-        price: '2300',
+        title: 'تحليل المالطية (البروسيلا)',
+        price: '2388',
         features: [
           'فحص الأجسام المضادة السريع',
           'تقرير معتمد خلال 24 ساعة',
           'استشارة بيطرية متخصصة',
           'متابعة دورية مجانية',
-          'خصم 5% على الزيارة القادمة',
+          'دعم فني للقطعان والمزارع',
         ],
       ),
       _ServicePlan(
-        title: 'خدمة الفحص الشامل',
-        price: '3000',
+        title: 'فحص الحيوانات الأليفة الوقائي',
+        price: '450',
         features: [
-          'فحص دم شامل للحيوان',
-          'تحليل البول والبراز',
-          'فحص بالأشعة والسونار',
+          'تقييم سريري متكامل',
+          'صورة دم شاملة',
+          'فحص الطفيليات الداخلية',
           'استشارة بيطرية متخصصة',
           'تقرير طبي مفصل',
         ],
@@ -587,6 +709,19 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
     ];
+
+    final services = (webProv != null && webProv.servicePackages.isNotEmpty)
+        ? List.generate(webProv.servicePackages.length, (i) {
+            final pkg = webProv!.servicePackages[i];
+            return _ServicePlan(
+              title: (pkg['title'] ?? '').toString(),
+              price: '${pkg['price'] ?? 0}',
+              features: i < fallbackServices.length
+                  ? fallbackServices[i].features
+                  : fallbackServices.first.features,
+            );
+          })
+        : fallbackServices;
 
     return Container(
       color: AppColors.inputBackground,
@@ -611,7 +746,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 48),
           ElevatedButton(
-            onPressed: () {},
+            onPressed: () => Navigator.of(context).pushReplacementNamed('/services'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF27AE60),
               foregroundColor: Colors.white,
@@ -746,7 +881,12 @@ class _HomeScreenState extends State<HomeScreen>
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: () {},
+                    onPressed: () {
+                      Navigator.of(context).pushNamed(
+                        '/contact',
+                        arguments: {'service': plan.title},
+                      );
+                    },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF27AE60),
                       foregroundColor: Colors.white,
@@ -777,7 +917,14 @@ class _HomeScreenState extends State<HomeScreen>
   // 5. ARTICLES SECTION
   // ─────────────────────────────────────────────
   Widget _buildArticlesSection() {
-    final articles = [
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
+
+    final fallbackArticles = [
       _ArticleItem(
         image: 'assets/images/Article.png',
         title: 'كيف تؤثر التغذية السليمة على الماشية؟',
@@ -807,6 +954,21 @@ class _HomeScreenState extends State<HomeScreen>
         date: '10 يناير 2025',
       ),
     ];
+
+    final articles = (webProv != null && webProv.articles.isNotEmpty)
+        ? webProv.articles.reversed
+            .take(4)
+            .map(
+              (a) => _ArticleItem(
+                image: (a['image'] ?? 'assets/images/Article.png').toString(),
+                title: (a['title'] ?? '').toString(),
+                excerpt: (a['description'] ?? '').toString(),
+                date: (a['date'] ?? '2 April 2026').toString(),
+                body: (a['body'] ?? a['description'] ?? '').toString(),
+              ),
+            )
+            .toList()
+        : fallbackArticles;
 
     return Container(
       color: Colors.white,
@@ -846,7 +1008,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 48),
           ElevatedButton(
-            onPressed: () {},
+            onPressed: () => Navigator.of(context).pushReplacementNamed('/blog'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF27AE60),
               foregroundColor: Colors.white,
@@ -899,6 +1061,13 @@ class _HomeScreenState extends State<HomeScreen>
                   height: 160,
                   width: double.infinity,
                   fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    height: 160,
+                    color: AppColors.inputBackground,
+                    child: const Center(
+                      child: Icon(Icons.article_outlined, size: 42, color: AppColors.textGray),
+                    ),
+                  ),
                 ),
               ),
               Positioned(
@@ -973,27 +1142,45 @@ class _HomeScreenState extends State<HomeScreen>
                   ),
                 ),
                 const SizedBox(height: 14),
-                GestureDetector(
-                  onTap: () {},
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'اقرأ المزيد',
-                        style: TextStyle(
-                          fontFamily: 'TajawalM',
-                          fontSize: 13,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ArticleDetailScreen(
+                            article: ArticleDetailData(
+                              image: article.image,
+                              title: article.title,
+                              date: article.date,
+                              body: article.body.isNotEmpty
+                                  ? article.body
+                                  : article.excerpt,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.arrow_back_ios,
-                        size: 10,
-                        color: AppColors.primary,
-                      ),
-                    ],
+                      );
+                    },
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'اقرأ المزيد',
+                          style: TextStyle(
+                            fontFamily: 'TajawalM',
+                            fontSize: 13,
+                            color: AppColors.primary,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.arrow_back_ios,
+                          size: 10,
+                          color: AppColors.primary,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -1008,7 +1195,7 @@ class _HomeScreenState extends State<HomeScreen>
   // 6. TESTIMONIALS SECTION
   // ─────────────────────────────────────────────
   Widget _buildTestimonialsSection() {
-    final reviews = [
+    final baseReviews = [
       _ReviewItem(
         name: 'محمد الحربي',
         review:
@@ -1038,6 +1225,23 @@ class _HomeScreenState extends State<HomeScreen>
         stars: 5,
       ),
     ];
+
+    final extraReviews = [
+      _ReviewItem(
+        name: 'فهد المطيري',
+        review: 'سرعة فائقة في إصدار تقارير البروسيلا للقطيع كامل بتقرير تفصيلي لكل رأس.',
+        avatar: 'assets/images/Rectangle1.png',
+        stars: 5,
+      ),
+      _ReviewItem(
+        name: 'خالد الدوسري',
+        review: 'متابعة ممتازة من الاستقبال حتى صرف العلاج من الصيدلية بنفس الفاتورة.',
+        avatar: 'assets/images/Rectangle2.png',
+        stars: 5,
+      ),
+    ];
+
+    final reviews = _showMoreReviews ? [...baseReviews, ...extraReviews] : baseReviews;
 
     return Container(
       color: AppColors.inputBackground,
@@ -1088,7 +1292,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           const SizedBox(height: 48),
           ElevatedButton(
-            onPressed: () {},
+            onPressed: () => setState(() => _showMoreReviews = !_showMoreReviews),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF27AE60),
               foregroundColor: Colors.white,
@@ -1097,9 +1301,9 @@ class _HomeScreenState extends State<HomeScreen>
                 borderRadius: BorderRadius.circular(24),
               ),
             ),
-            child: const Text(
-              'المزيد',
-              style: TextStyle(
+            child: Text(
+              _showMoreReviews ? 'عرض أقل' : 'المزيد',
+              style: const TextStyle(
                 fontFamily: 'TajawalM',
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -1153,7 +1357,9 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               CircleAvatar(
                 radius: 18,
+                backgroundColor: AppColors.inputBackground,
                 backgroundImage: AssetImage(review.avatar),
+                onBackgroundImageError: (_, __) {},
               ),
               const SizedBox(width: 10),
               Text(
@@ -1254,11 +1460,19 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: Icons.apple,
                 label: 'App Store',
                 sublabel: 'Download on the',
+                onTap: () => _launchExternalUri(
+                  Uri.parse(ClinicIdentity.website),
+                  fallbackMessage: 'تطبيق iOS متاح قريباً — تواصل عبر ${ClinicIdentity.website}',
+                ),
               ),
               _buildStoreButton(
                 icon: Icons.play_arrow_rounded,
                 label: 'Google Play',
                 sublabel: 'Get it on',
+                onTap: () => _launchExternalUri(
+                  Uri.parse(ClinicIdentity.website),
+                  fallbackMessage: 'تطبيق Android متاح قريباً — تواصل عبر ${ClinicIdentity.website}',
+                ),
               ),
             ],
           ),
@@ -1271,41 +1485,49 @@ class _HomeScreenState extends State<HomeScreen>
     required IconData icon,
     required String label,
     required String sublabel,
+    required VoidCallback onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.primary,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white, size: 28),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                sublabel,
-                style: const TextStyle(
-                  fontFamily: 'TajawalR',
-                  fontSize: 10,
-                  color: Colors.white70,
-                ),
-              ),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontFamily: 'TajawalM',
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
+              Icon(icon, color: Colors.white, size: 28),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sublabel,
+                    style: const TextStyle(
+                      fontFamily: 'TajawalR',
+                      fontSize: 10,
+                      color: Colors.white70,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontFamily: 'TajawalM',
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1329,7 +1551,15 @@ class _HomeScreenState extends State<HomeScreen>
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
-            child: Image.asset('assets/images/Group.png', fit: BoxFit.cover),
+            child: Image.asset(
+              'assets/images/Group.png',
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                height: 360,
+                color: AppColors.inputBackground,
+                child: const Icon(Icons.phone_iphone, size: 64, color: AppColors.primary),
+              ),
+            ),
           ),
         ),
       ),
@@ -1341,6 +1571,9 @@ class _HomeScreenState extends State<HomeScreen>
 // Hero CTA Button (stateful for hover)
 // ─────────────────────────────────────────────
 class _HeroCTAButton extends StatefulWidget {
+  final VoidCallback onPressed;
+  const _HeroCTAButton({required this.onPressed});
+
   @override
   State<_HeroCTAButton> createState() => _HeroCTAButtonState();
 }
@@ -1351,12 +1584,13 @@ class _HeroCTAButtonState extends State<_HeroCTAButton> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         child: ElevatedButton(
-          onPressed: () {},
+          onPressed: widget.onPressed,
           style: ElevatedButton.styleFrom(
             backgroundColor: _hovered
                 ? const Color(0xFF219653)
@@ -1408,11 +1642,13 @@ class _ArticleItem {
   final String title;
   final String excerpt;
   final String date;
+  final String body;
   _ArticleItem({
     required this.image,
     required this.title,
     required this.excerpt,
     required this.date,
+    this.body = '',
   });
 }
 

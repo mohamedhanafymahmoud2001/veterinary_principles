@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
+
+import '../erp_shared_widgets.dart';
 
 class ArticlesScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -13,39 +17,15 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
   int _selectedArticleIndex = 0;
   bool _viewingDetails = false;
 
-  final List<Map<String, String>> _articles = [
-    {
-      'title': 'كيف تختار الغذاء المناسب لحيوانك؟',
-      'description':
-          'أهمية الفحوصات الدورية للحيوانات الأليفة\nتُعد الفحوصات الدورية من الركائز الأساسية للحفاظ على صحة الحيوانات الأليفة وضمان تمتعها بحياة طويلة وصحية. فكثير من الأمراض والمشكلات الصحية قد تبدأ بشكل خفي دون أن تقوم بتدريب دون ظهور أعراض واضحة مما يجعل مراجعتها الأولى أمرًا صعبًا على المالك. إن زيارة الطبيب البيطري بانتظام لا تقتصر فقط على حالات المرض أو الإصابات، بل إن الرعاية الوقائية تعتبر جزءًا لا يتجزأ من الحفاظ على صحة الحيوان. فالطبيب البيطري يقوم بتقديم الفحوصات اللازمة لمتابعة نموه وتطوره، والتأكد من أن جميع المؤشرات الصحية ضمن المعدلات الطبيعية. خلال الزيارة الدورية، يقوم الطبيب البيطري بإجراء مجموعة من الفحوصات الأساسية التي تشمل قياس الوزن وفحص درجة الحرارة.',
-      'image': 'assets/images/artecl.png',
-    },
-    {
-      'title': 'كيف تختار الغذاء المناسب لحيوانك؟',
-      'description': 'نص المقالة الثانية للتجريب حول رعاية الحيوانات الأليفة وتغذيتها وصحتها بشكل عام.',
-      'image': 'assets/images/Article.png',
-    },
-    {
-      'title': 'كيف تختار الغذاء المناسب لحيوانك؟',
-      'description': 'نص المقالة الثالثة للتجريب حول صحة القطط والكلاب وأهمية الغذاء المتوازن.',
-      'image': 'assets/images/Article2.png',
-    },
-    {
-      'title': 'كيف تختار الغذاء المناسب لحيوانك؟',
-      'description': 'نص المقالة الرابعة للتجريب حول أهمية الفحوصات الدورية للحيوانات الأليفة بانتظام.',
-      'image': 'assets/images/Article3.png',
-    },
-  ];
-
-  void _showAddArticleDialog() {
+  void _showAddArticleDialog(WebsiteSettingsProvider webProv) {
     final titleCtrl = TextEditingController();
     final descCtrl = TextEditingController();
-    String selectedImage = 'assets/images/artecl.png'; // default mock image
+    String selectedImage = 'assets/images/artecl.png'; // default image
 
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => ErpManagedControllers(controllers: [titleCtrl, descCtrl], child: StatefulBuilder(
         builder: (ctx2, setDlgState) => Directionality(
           textDirection: TextDirection.rtl,
           child: Dialog(
@@ -84,14 +64,14 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                         const Spacer(),
                         ElevatedButton(
                           onPressed: () {
-                            if (titleCtrl.text.isNotEmpty) {
+                            if (titleCtrl.text.trim().isNotEmpty) {
+                              webProv.addArticle(
+                                title: titleCtrl.text.trim(),
+                                description: descCtrl.text.trim(),
+                                image: selectedImage,
+                              );
                               setState(() {
-                                _articles.add({
-                                  'title': titleCtrl.text,
-                                  'description': descCtrl.text,
-                                  'image': selectedImage,
-                                });
-                                _selectedArticleIndex = _articles.length - 1;
+                                _selectedArticleIndex = webProv.articles.length - 1;
                               });
                               Navigator.of(ctx).pop();
                             }
@@ -227,12 +207,12 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
-  void _showEditArticleDialog() {
-    final article = _articles[_selectedArticleIndex];
+  void _showEditArticleDialog(WebsiteSettingsProvider webProv, int index) {
+    final article = webProv.articles[index];
     final titleCtrl = TextEditingController(text: article['title']);
     final descCtrl = TextEditingController(text: article['description']);
     String selectedImage = article['image'] ?? 'assets/images/artecl.png';
@@ -240,7 +220,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => ErpManagedControllers(controllers: [titleCtrl, descCtrl], child: StatefulBuilder(
         builder: (ctx2, setDlgState) => Directionality(
           textDirection: TextDirection.rtl,
           child: Dialog(
@@ -279,14 +259,13 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                         const Spacer(),
                         ElevatedButton(
                           onPressed: () {
-                            if (titleCtrl.text.isNotEmpty) {
-                              setState(() {
-                                _articles[_selectedArticleIndex] = {
-                                  'title': titleCtrl.text,
-                                  'description': descCtrl.text,
-                                  'image': selectedImage,
-                                };
-                              });
+                            if (titleCtrl.text.trim().isNotEmpty) {
+                              webProv.updateArticle(
+                                index,
+                                title: titleCtrl.text.trim(),
+                                description: descCtrl.text.trim(),
+                                image: selectedImage,
+                              );
                               Navigator.of(ctx).pop();
                             }
                           },
@@ -334,6 +313,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                                     image: DecorationImage(
                                       image: AssetImage(selectedImage),
                                       fit: BoxFit.cover,
+                                      onError: (_, __) {},
                                     ),
                                   ),
                                 ),
@@ -394,11 +374,11 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
-  void _showDeleteArticleDialog() {
+  void _showDeleteArticleDialog(WebsiteSettingsProvider webProv, int index) {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
@@ -422,9 +402,12 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
             ),
             ElevatedButton(
               onPressed: () {
+                webProv.deleteArticle(index);
                 setState(() {
-                  _articles.removeAt(_selectedArticleIndex);
-                  _selectedArticleIndex = _articles.isNotEmpty ? 0 : 0;
+                  _selectedArticleIndex = webProv.articles.isEmpty
+                      ? 0
+                      : _selectedArticleIndex.clamp(0, webProv.articles.length - 1);
+                  if (webProv.articles.isEmpty) _viewingDetails = false;
                 });
                 Navigator.of(ctx).pop();
               },
@@ -440,7 +423,8 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
     );
   }
 
-  Widget _buildSidebarContent() {
+  Widget _buildSidebarContent(WebsiteSettingsProvider webProv, int safeIndex) {
+    final articles = webProv.articles;
     return Column(
       children: [
         // Sidebar Header
@@ -460,7 +444,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
               ),
               // Circular Add Button
               GestureDetector(
-                onTap: _showAddArticleDialog,
+                onTap: () => _showAddArticleDialog(webProv),
                 child: Container(
                   width: 28,
                   height: 28,
@@ -478,7 +462,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
 
         // Scrollable List of Articles
         Expanded(
-          child: _articles.isEmpty
+          child: articles.isEmpty
               ? const Center(
                   child: Text(
                     'لا توجد مقالات مضافة',
@@ -487,10 +471,10 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                 )
               : ListView.builder(
                   padding: const EdgeInsets.all(14),
-                  itemCount: _articles.length,
+                  itemCount: articles.length,
                   itemBuilder: (context, index) {
-                    final isSelected = index == _selectedArticleIndex;
-                    final article = _articles[index];
+                    final isSelected = index == safeIndex;
+                    final article = articles[index];
                     return GestureDetector(
                       onTap: () {
                         setState(() {
@@ -554,7 +538,18 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
     );
   }
 
-  Widget _buildDetailsContent() {
+  Widget _buildDetailsContent(WebsiteSettingsProvider webProv, int safeIndex) {
+    final articles = webProv.articles;
+    if (articles.isEmpty) {
+      return const Center(
+        child: Text(
+          'لا توجد مقالات مضافة',
+          style: TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textGray),
+        ),
+      );
+    }
+    final article = articles[safeIndex];
+    final imagePath = article['image'] ?? '';
     return Container(
       color: const Color(0xFFF9F9FB),
       padding: const EdgeInsets.all(24),
@@ -576,7 +571,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
               const Spacer(),
               // Circular Delete Button
               GestureDetector(
-                onTap: _showDeleteArticleDialog,
+                onTap: () => _showDeleteArticleDialog(webProv, safeIndex),
                 child: Container(
                   width: 32,
                   height: 32,
@@ -590,7 +585,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
               const SizedBox(width: 10),
               // Circular Edit Button
               GestureDetector(
-                onTap: _showEditArticleDialog,
+                onTap: () => _showEditArticleDialog(webProv, safeIndex),
                 child: Container(
                   width: 32,
                   height: 32,
@@ -614,14 +609,23 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                   // Article Image
                   _buildDetailsLabel('صورة المقالة :'),
                   const SizedBox(height: 8),
-                  if (_articles[_selectedArticleIndex]['image']!.isNotEmpty)
+                  if (imagePath.isNotEmpty)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.asset(
-                        _articles[_selectedArticleIndex]['image']!,
+                        imagePath,
                         height: 220,
                         width: double.infinity,
                         fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          height: 220,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE5E7EB),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.image, size: 48, color: AppColors.textGray),
+                        ),
                       ),
                     )
                   else
@@ -648,7 +652,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                       border: Border.all(color: const Color(0xFFE5E7EB)),
                     ),
                     child: Text(
-                      _articles[_selectedArticleIndex]['title'] ?? '',
+                      article['title'] ?? '',
                       style: const TextStyle(
                         fontFamily: 'TajawalM',
                         fontSize: 13,
@@ -670,7 +674,7 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                       border: Border.all(color: const Color(0xFFE5E7EB)),
                     ),
                     child: Text(
-                      _articles[_selectedArticleIndex]['description'] ?? '',
+                      article['description'] ?? '',
                       style: const TextStyle(
                         fontFamily: 'TajawalR',
                         fontSize: 12.5,
@@ -690,6 +694,11 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final webProv = context.watch<WebsiteSettingsProvider>();
+    final articles = webProv.articles;
+    final int safeIndex =
+        articles.isEmpty ? 0 : _selectedArticleIndex.clamp(0, articles.length - 1);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: LayoutBuilder(
@@ -710,20 +719,20 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
                         left: BorderSide(color: Color(0xFFE5E7EB), width: 1),
                       ),
                     ),
-                    child: _buildSidebarContent(),
+                    child: _buildSidebarContent(webProv, safeIndex),
                   ),
                 ),
-                if (_articles.isNotEmpty)
+                if (articles.isNotEmpty)
                   Expanded(
-                    child: _buildDetailsContent(),
+                    child: _buildDetailsContent(webProv, safeIndex),
                   ),
               ],
             );
           } else {
-            if (_viewingDetails && _articles.isNotEmpty) {
-              mainContent = _buildDetailsContent();
+            if (_viewingDetails && articles.isNotEmpty) {
+              mainContent = _buildDetailsContent(webProv, safeIndex);
             } else {
-              mainContent = _buildSidebarContent();
+              mainContent = _buildSidebarContent(webProv, safeIndex);
             }
           }
 
@@ -758,8 +767,10 @@ class _ArticlesScreenState extends State<ArticlesScreen> {
 
 
   Widget _buildBreadcrumb(bool isWide) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 2,
+      runSpacing: 4,
       children: [
         const Icon(Icons.home_outlined, size: 15, color: AppColors.textGray),
         const Padding(

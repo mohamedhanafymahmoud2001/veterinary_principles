@@ -1,30 +1,69 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../compnanet/al_mabadi_document_frame.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../compnanet/invoice_journey_tracker.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../models/lab_models.dart';
+import '../../../prov/lab_provider.dart';
+import '../../../prov/veterinary_provider.dart';
+import '../../../services/lab_export_service.dart';
 
 class TaxInvoiceReceiptDialog extends StatelessWidget {
   final Map<String, dynamic> invoice;
+  final void Function(
+    String route, {
+    Map<String, dynamic>? visitData,
+    Map<String, dynamic>? pharmacyOrder,
+  })? onNavigateToModule;
 
-  const TaxInvoiceReceiptDialog({super.key, required this.invoice});
+  const TaxInvoiceReceiptDialog({
+    super.key,
+    required this.invoice,
+    this.onNavigateToModule,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final String invoiceId = invoice['id'] ?? 'INV-000';
-    final String date = invoice['date'] ?? '';
-    final String time = invoice['time'] ?? '';
-    final String clientName = invoice['clientName'] ?? 'عميل افتراضي';
-    final String phone = invoice['phone'] ?? '-';
-    final String animalName = invoice['animalName'] ?? '-';
-    final String species = invoice['species'] ?? '-';
-    final String serviceType = invoice['serviceType'] ?? 'خدمات بيطرية';
-    final List items = invoice['items'] ?? [];
-    final double subtotal = (invoice['subtotal'] as num?)?.toDouble() ?? 0.0;
-    final double discount = (invoice['discount'] as num?)?.toDouble() ?? 0.0;
-    final double taxAmount = (invoice['taxAmount'] as num?)?.toDouble() ?? 0.0;
-    final double grandTotal = (invoice['grandTotal'] as num?)?.toDouble() ?? 0.0;
-    final double paidAmount = (invoice['paidAmount'] as num?)?.toDouble() ?? 0.0;
-    final double remainingAmount = (invoice['remainingAmount'] as num?)?.toDouble() ?? 0.0;
-    final String paymentStatus = invoice['paymentStatus'] ?? 'غير مدفوعة';
-    final List paymentHistory = invoice['paymentHistory'] ?? [];
+    final String rawId = (invoice['id'] ?? 'INV-000').toString();
+    Map<String, dynamic> liveInvoice = invoice;
+    List<LabSampleOrder> linkedLabOrders = const [];
+    try {
+      final vetProv = Provider.of<VeterinaryProvider>(context);
+      liveInvoice = vetProv.findInvoiceById(rawId) ?? invoice;
+    } catch (_) {}
+    try {
+      final labProv = Provider.of<LabProvider>(context);
+      linkedLabOrders = labProv.orders.where((o) => o.invoiceId == rawId).toList();
+    } catch (_) {}
+    final labMatrix = LabExportService.buildHerdAnimalMatrix(linkedLabOrders);
+
+    final String invoiceId = (liveInvoice['id'] ?? rawId).toString();
+    final String date = (liveInvoice['date'] ?? '').toString();
+    final String time = (liveInvoice['time'] ?? '').toString();
+    final String clientName = (liveInvoice['clientName'] ?? 'عميل افتراضي').toString();
+    final String phone = (liveInvoice['phone'] ?? '-').toString();
+    final String animalName = (liveInvoice['animalName'] ?? '-').toString();
+    final String species = (liveInvoice['species'] ?? '-').toString();
+    final String region = (liveInvoice['region'] ?? 'حفر الباطن').toString();
+    final String barcode = (liveInvoice['barcode'] ?? invoiceId).toString();
+    final String serviceType = (liveInvoice['serviceType'] ?? 'خدمات بيطرية ومخبرية').toString();
+    final int headCount = ((liveInvoice['headCount'] as num?) ?? 1).toInt().clamp(1, 100000);
+    final String animalScope = (liveInvoice['animalScope'] ?? (headCount > 1 ? 'herd' : 'single')).toString();
+    final String scopeLabel = (liveInvoice['scopeLabel'] ??
+            (animalScope == 'all'
+                ? 'جميع حيوانات العميل ($headCount رأس)'
+                : (animalScope == 'herd' || headCount > 1 ? 'قطيع ($headCount رأس)' : 'حيوان واحد')))
+        .toString();
+    final List items = (liveInvoice['items'] as List?) ?? [];
+    final double subtotal = (liveInvoice['subtotal'] as num?)?.toDouble() ?? 0.0;
+    final double discount = (liveInvoice['discount'] as num?)?.toDouble() ?? 0.0;
+    final double taxAmount = (liveInvoice['taxAmount'] as num?)?.toDouble() ?? 0.0;
+    final double grandTotal = (liveInvoice['grandTotal'] as num?)?.toDouble() ?? 0.0;
+    final double paidAmount = (liveInvoice['paidAmount'] as num?)?.toDouble() ?? 0.0;
+    final double remainingAmount = (liveInvoice['remainingAmount'] as num?)?.toDouble() ?? 0.0;
+    final String paymentStatus = (liveInvoice['paymentStatus'] ?? 'غير مدفوعة').toString();
+    final List paymentHistory = (liveInvoice['paymentHistory'] as List?) ?? [];
 
     Color statusColor;
     switch (paymentStatus) {
@@ -44,196 +83,161 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: 680,
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
-        padding: const EdgeInsets.all(24),
+        constraints: BoxConstraints(
+          maxWidth: 740,
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        width: MediaQuery.of(context).size.width * 0.94,
+        padding: const EdgeInsets.all(20),
         child: Column(
           children: [
             // Top Action Bar
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: statusColor.withValues(alpha: 0.4)),
-                      ),
-                      child: Text(
-                        paymentStatus,
-                        style: TextStyle(
-                          fontFamily: 'TajawalM',
-                          fontSize: 12,
-                          color: statusColor,
-                          fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: statusColor.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                        ),
+                        child: Text(
+                          paymentStatus,
+                          style: TextStyle(
+                            fontFamily: 'TajawalM',
+                            fontSize: 12,
+                            color: statusColor,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'فاتورة ضريبية مبسطة #$invoiceId',
-                      style: const TextStyle(
-                        fontFamily: 'TajawalM',
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textDark,
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'فاتورة ضريبية مبسطة #$invoiceId',
+                          style: const TextStyle(
+                            fontFamily: 'TajawalM',
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textDark,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        showInvoiceJourneyDialog(
+                          context,
+                          invoice: liveInvoice,
+                          onNavigate: onNavigateToModule,
+                        );
+                      },
+                      icon: const Icon(Icons.route_outlined, size: 17, color: Color(0xFF1E3A8A)),
+                      label: const Text(
+                        'تتبع المسار',
+                        style: TextStyle(fontFamily: 'TajawalB', fontSize: 12, color: Color(0xFF1E3A8A)),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.grey),
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.grey),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
               ],
             ),
-            const Divider(height: 24),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: InvoicePipelineChips(
+                invoice: liveInvoice,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  showInvoiceJourneyDialog(
+                    context,
+                    invoice: liveInvoice,
+                    onNavigate: onNavigateToModule,
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 8),
+            if ((liveInvoice['completedActions'] as List? ?? const []).isNotEmpty) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: (liveInvoice['completedActions'] as List)
+                      .map((act) => Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.green.shade300),
+                            ),
+                            child: Text('✓ $act', style: const TextStyle(fontFamily: 'TajawalB', fontSize: 10.5, color: Color(0xFF166534))),
+                          ))
+                      .toList(),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            ServicePendingAlertsBanner(
+              invoice: liveInvoice,
+              highlightStageKey: 'reception',
+              onNavigate: onNavigateToModule == null
+                  ? null
+                  : (route) {
+                      Navigator.of(context).pop();
+                      onNavigateToModule!(route);
+                    },
+            ),
+            const Divider(height: 20),
             // Printable Content Area
             Expanded(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header Details (Business Info + Logo)
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF9FAFB),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.1),
-                              shape: BoxShape.circle,
-                            ),
-                            child: ClipOval(
-                              child: Image.asset(
-                                'assets/images/logo.png',
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => const Icon(
-                                  Icons.local_hospital,
-                                  color: AppColors.primary,
-                                  size: 32,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: const [
-                                Text(
-                                  'مختبر المبادئ البيطري للخدمات الطبية',
-                                  style: TextStyle(
-                                    fontFamily: 'TajawalM',
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'الرقم الضريبي: 300123456700003 | السجل التجاري: 1010998877',
-                                  style: TextStyle(
-                                    fontFamily: 'TajawalR',
-                                    fontSize: 11,
-                                    color: AppColors.textGray,
-                                  ),
-                                ),
-                                Text(
-                                  'المملكة العربية السعودية - حفر الباطن - حي الصناعية - ش الرئيسي',
-                                  style: TextStyle(
-                                    fontFamily: 'TajawalR',
-                                    fontSize: 11,
-                                    color: AppColors.textGray,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          // Simplified ZATCA QR Code Placeholder
-                          Container(
-                            width: 64,
-                            height: 64,
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.grey.shade300),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: const [
-                                Icon(Icons.qr_code_2, size: 42, color: Colors.black87),
-                                Text(
-                                  'ZATCA QR',
-                                  style: TextStyle(fontSize: 7, fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Client & Invoice Metadata Card
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey.shade200),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildDetailRow('اسم العميل:', clientName, isBold: true),
-                                const SizedBox(height: 4),
-                                _buildDetailRow('رقم الجوال:', phone),
-                                const SizedBox(height: 4),
-                                _buildDetailRow('الخدمة المقدمة:', serviceType),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 60,
-                            color: Colors.grey.shade300,
-                            margin: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildDetailRow('تاريخ الفاتورة:', '$date $time'),
-                                const SizedBox(height: 4),
-                                _buildDetailRow('اسم الحيوان / المريض:', '$animalName ($species)'),
-                                const SizedBox(height: 4),
-                                _buildDetailRow('رقم الفاتورة:', invoiceId, isBold: true),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Items Breakdown Table
+                child: AlMabadiDocumentFrame(
+                  bannerTitle: 'فاتورة ضريبية مبسطة - Simplified Tax Invoice',
+                  barcodeValue: barcode,
+                  qrData: ZatcaQrHelper.encodeTlvBase64(
+                    sellerName: ClinicIdentity.nameAr,
+                    vatNumber: ClinicIdentity.vatNumber,
+                    timestamp: DateTime.tryParse(date) ?? DateTime.now(),
+                    totalWithVat: grandTotal,
+                    vatAmount: taxAmount,
+                  ),
+                  rightColumnPairs: [
+                    MapEntry('اسم المالك / العميل', clientName),
+                    MapEntry('اسم الحيوان / القطيع', animalName),
+                    MapEntry('نطاق الفاتورة', scopeLabel),
+                    MapEntry('المنطقة', region),
+                  ],
+                  leftColumnPairs: [
+                    MapEntry('رقم الفاتورة', invoiceId),
+                    MapEntry('جوال العميل', phone),
+                    MapEntry('الفصيلة / العدد', '$species${headCount > 1 ? " ($headCount رأس)" : ""}'),
+                    MapEntry('تاريخ الفاتورة', '$date $time'.trim()),
+                  ],
+                  directorLabel: 'المحاسب / الإدارة المالية',
+                  notesText:
+                      'فاتورة ضريبية مبسطة صادرة إلكترونياً عن مختبر وعيادة المبادئ البيطري (الرقم الضريبي: ${ClinicIdentity.vatNumber}). حالة السداد: $paymentStatus.',
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Items Breakdown Table
                     const Text(
                       'تفاصيل الخدمات والأدوية:',
                       style: TextStyle(
@@ -314,7 +318,7 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         Container(
-                          width: 280,
+                          constraints: const BoxConstraints(maxWidth: 340, minWidth: 220),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF8FAF9),
@@ -372,8 +376,10 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: Colors.grey.shade200),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 10,
+                              runSpacing: 4,
                               children: [
                                 Text(
                                   'إيصال: ${pay['receiptNo']} | ${pay['date']}',
@@ -393,7 +399,12 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
                         }).toList(),
                       ),
                     ],
-                  ],
+                    if (labMatrix.length > 1 || labMatrix.any((m) => m.tests.length > 1)) ...[
+                      const SizedBox(height: 16),
+                      HerdAnimalsReportTable(matrixRows: labMatrix),
+                    ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -404,11 +415,37 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
+                      final path = await LabExportService.exportTaxInvoiceHtml(
+                        {
+                          'id': invoiceId,
+                          'customer': clientName,
+                          'phone': phone,
+                          'region': region,
+                          'animal': animalName,
+                          'species': species,
+                          'animalScope': animalScope,
+                          'headCount': headCount,
+                          'scopeLabel': scopeLabel,
+                          'serviceType': serviceType,
+                          'date': '$date $time'.trim(),
+                          'status': paymentStatus,
+                          'method': paymentHistory.isNotEmpty
+                              ? (paymentHistory.last['method'] ?? 'نقدي / شبكة')
+                              : 'نقدي / شبكة',
+                          'subtotal': subtotal,
+                          'vat': taxAmount,
+                          'discount': discount,
+                          'total': grandTotal,
+                          'items': items,
+                        },
+                        linkedLabOrders: linkedLabOrders,
+                      );
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                          content: Text('جاري إرسال الفاتورة #$invoiceId إلى طابعة الإيصالات...'),
-                          backgroundColor: AppColors.primary,
+                          content: Text('تم تجهيز وفتح الفاتورة الضريبية #$invoiceId للطباعة ($path)'),
+                          backgroundColor: const Color(0xFF0F6224),
                         ),
                       );
                     },
@@ -445,48 +482,25 @@ class TaxInvoiceReceiptDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildDetailRow(String label, String value, {bool isBold = false}) {
-    return Row(
-      children: [
-        Text(
-          '$label ',
-          style: const TextStyle(
-            fontFamily: 'TajawalR',
-            fontSize: 11.5,
-            color: AppColors.textGray,
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: TextStyle(
-              fontFamily: isBold ? 'TajawalM' : 'TajawalR',
-              fontSize: 11.5,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: AppColors.textDark,
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildSummaryLine(String label, String value, {bool isBold = false, Color? color, double fontSize = 11.5}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: isBold ? 'TajawalM' : 'TajawalR',
-              fontSize: fontSize,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: AppColors.textDark,
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: isBold ? 'TajawalM' : 'TajawalR',
+                fontSize: fontSize,
+                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                color: AppColors.textDark,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
             style: TextStyle(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_colors.dart';
 
 class CustomTextField extends StatelessWidget {
@@ -6,12 +7,16 @@ class CustomTextField extends StatelessWidget {
   final String hintText;
   final TextInputType keyboardType;
   final bool obscureText;
-  final Widget? suffixIcon; // Suffix icon (displays on the right in RTL)
-  final Widget? prefixIcon; // Prefix icon (displays on the left in RTL)
+  final Widget? suffixIcon; // Suffix icon (displays at end / left in RTL)
+  final Widget? prefixIcon; // Prefix icon (displays at start / right in RTL)
   final FormFieldValidator<String>? validator;
   final VoidCallback? onTap;
   final bool readOnly;
   final FocusNode? focusNode;
+  final ValueChanged<String>? onChanged;
+  final TextInputAction? textInputAction;
+  final int maxLines;
+  final List<TextInputFormatter>? inputFormatters;
 
   const CustomTextField({
     super.key,
@@ -25,6 +30,10 @@ class CustomTextField extends StatelessWidget {
     this.onTap,
     this.readOnly = false,
     this.focusNode,
+    this.onChanged,
+    this.textInputAction,
+    this.maxLines = 1,
+    this.inputFormatters,
   });
 
   @override
@@ -37,6 +46,10 @@ class CustomTextField extends StatelessWidget {
       onTap: onTap,
       validator: validator,
       focusNode: focusNode,
+      onChanged: onChanged,
+      textInputAction: textInputAction,
+      maxLines: obscureText ? 1 : maxLines,
+      inputFormatters: inputFormatters,
       style: const TextStyle(
         fontFamily: 'TajawalR',
         fontSize: 14,

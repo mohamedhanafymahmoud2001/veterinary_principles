@@ -144,16 +144,18 @@ class BrandingCard extends StatelessWidget {
           ),
 
           // Language Switcher
-          Positioned(
+          PositionedDirectional(
             top: 24,
-            left: 24,
-            child: GestureDetector(
-              onTap: onLanguageTap ?? () {
-                Provider.of<LanguageProvider>(context, listen: false).toggleLanguage();
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
+            end: 24,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: onLanguageTap ?? () {
+                  Provider.of<LanguageProvider>(context, listen: false).toggleLanguage();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
@@ -184,6 +186,7 @@ class BrandingCard extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

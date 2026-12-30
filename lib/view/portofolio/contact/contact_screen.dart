@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../compnanet/app_colors.dart';
 import '../../../compnanet/app_navbar.dart';
 import '../../../compnanet/app_footer.dart';
 import '../../../compnanet/section_header.dart';
 import '../../../compnanet/animated_section.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../prov/auth_provider.dart';
+import '../../../prov/lab_provider.dart';
+import '../../../prov/veterinary_provider.dart';
+import '../../../prov/website_settings_provider.dart';
 
 class ContactScreen extends StatefulWidget {
   const ContactScreen({super.key});
@@ -25,11 +32,19 @@ class _ContactScreenState extends State<ContactScreen>
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _messageController = TextEditingController();
+  String? _preselectedService;
+  String _selectedBranch = ClinicIdentity.mainBranchName;
+  String _selectedSpecies = 'إبل';
+  String _selectedTime = '10:00 ص';
+  DateTime _selectedDate = DateTime.now();
+  String? _lastBookingId;
 
   // Character counts
   int _nameCount = 0;
   int _emailCount = 0;
+  int _phoneCount = 0;
   int _messageCount = 0;
+  bool _argsApplied = false;
 
   @override
   void initState() {
@@ -55,9 +70,43 @@ class _ContactScreenState extends State<ContactScreen>
     _emailController.addListener(() {
       setState(() => _emailCount = _emailController.text.length);
     });
+    _phoneController.addListener(() {
+      setState(() => _phoneCount = _phoneController.text.length);
+    });
     _messageController.addListener(() {
       setState(() => _messageCount = _messageController.text.length);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_argsApplied) {
+      _argsApplied = true;
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is Map && args['service'] != null) {
+        _preselectedService = args['service'].toString();
+        if (_messageController.text.trim().isEmpty) {
+          _messageController.text = 'طلب حجز: $_preselectedService';
+        }
+      }
+      try {
+        final auth = context.read<AuthProvider>();
+        if (auth.isAuthenticated) {
+          if (_nameController.text.trim().isEmpty && auth.currentUserName.isNotEmpty) {
+            _nameController.text = auth.currentUserName;
+          }
+          if (_emailController.text.trim().isEmpty && auth.currentUserEmail.isNotEmpty) {
+            _emailController.text = auth.currentUserEmail;
+          }
+          if (_phoneController.text.trim().isEmpty && auth.currentUserPhone.isNotEmpty) {
+            _phoneController.text = auth.currentUserPhone;
+          }
+        }
+      } on ProviderNotFoundException {
+        // Standalone test rendering without AuthProvider
+      }
+    }
   }
 
   @override
@@ -73,34 +122,31 @@ class _ContactScreenState extends State<ContactScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: Column(
-          children: [
-            const AppNavbar(currentIndex: 4),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    // 1. Page Header
-                    _buildPageHeader(),
-                    // 2. Booking Form Section
-                    _buildBookingFormSection(),
-                    // 3. Branches Section
-                    _buildBranchesSection(),
-                    // 4. CTA Contact Banner
-                    _buildCtaBanner(),
-                    // 5. Footer
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 4),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  // 1. Page Header
+                  _buildPageHeader(),
+                  // 2. Booking Form Section
+                  _buildBookingFormSection(),
+                  // 3. Branches Section
+                  _buildBranchesSection(),
+                  // 4. CTA Contact Banner
+                  _buildCtaBanner(),
+                  // 5. Footer
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -328,7 +374,7 @@ class _ContactScreenState extends State<ContactScreen>
                 controller: _phoneController,
                 hint: 'الجوال',
                 maxLength: 15,
-                currentLength: _phoneController.text.length,
+                currentLength: _phoneCount,
                 keyboardType: TextInputType.phone,
                 showCounter: false,
                 rangeLabel: '0-15',
@@ -348,33 +394,297 @@ class _ContactScreenState extends State<ContactScreen>
                 maxLines: 5,
                 validator: null,
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
+
+              // خيارات الحجز السريع (الخدمة، الفرع، الفصيلة، التاريخ والوقت)
+              _buildBookingOptionsSection(),
+              const SizedBox(height: 24),
+
+              if (_lastBookingId != null) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF86EFAC)),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.check_circle, color: Color(0xFF15803D), size: 22),
+                          const SizedBox(width: 8),
+                          Text(
+                            'تم تأكيد حجزك برقم #$_lastBookingId',
+                            style: const TextStyle(
+                              fontFamily: 'TajawalB',
+                              fontSize: 13.5,
+                              color: Color(0xFF166534),
+                            ),
+                          ),
+                        ],
+                      ),
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(context).pushNamed('/profile'),
+                        icon: const Icon(Icons.person_outline, size: 16, color: Color(0xFF15803D)),
+                        label: const Text(
+                          'متابعة حجوزاتي',
+                          style: TextStyle(fontFamily: 'TajawalB', fontSize: 12.5, color: Color(0xFF15803D)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
 
               // Submit button
               _SubmitButton(
-                onTap: () {
-                  if (_formKey.currentState!.validate()) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: const Text(
-                          'تم إرسال طلب الحجز بنجاح',
-                          style: TextStyle(fontFamily: 'TajawalM'),
-                          textDirection: TextDirection.rtl,
-                        ),
-                        backgroundColor: AppColors.primary,
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    );
-                  }
-                },
+                onTap: _handleBookingSubmit,
               ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildBookingOptionsSection() {
+    List<String> branchNames = [];
+    try {
+      branchNames = context
+          .watch<LabProvider>()
+          .branches
+          .where((b) => b.isActive)
+          .map((b) => b.nameAr)
+          .toList();
+    } on ProviderNotFoundException {
+      branchNames = [];
+    }
+    if (branchNames.isEmpty) {
+      branchNames = [ClinicIdentity.mainBranchName];
+    }
+    if (!branchNames.contains(_selectedBranch)) {
+      _selectedBranch = branchNames.first;
+    }
+
+    final serviceOptions = <String>[
+      'حجز كشف استشاري',
+      'خدمة العيادة البيطرية',
+      'خدمة المختبر والتحاليل',
+      'خدمة الفحص الشامل',
+      'خدمة الصيدلية البيطرية',
+      if (_preselectedService != null &&
+          _preselectedService!.trim().isNotEmpty)
+        _preselectedService!.trim(),
+    ].toSet().toList();
+    final currentService = _preselectedService ?? serviceOptions.first;
+    const speciesOptions = ['إبل', 'خيل', 'أغنام وماعز', 'قطط', 'كلاب', 'طيور', 'أخرى'];
+    const timeOptions = ['09:00 ص', '10:00 ص', '11:30 ص', '01:00 م', '04:00 م', '06:00 م', '08:00 م'];
+    final dateLabel =
+        '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+
+    Widget buildPickerBox({required String label, required Widget child}) {
+      return SizedBox(
+        width: 240,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildFieldLabel(label),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8F9FA),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE0E0E0)),
+              ),
+              child: child,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      children: [
+        buildPickerBox(
+          label: 'نوع الخدمة',
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: currentService,
+              style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textDark),
+              items: serviceOptions
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) => setState(() => _preselectedService = v),
+            ),
+          ),
+        ),
+        buildPickerBox(
+          label: 'الفرع المفضل',
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: _selectedBranch,
+              style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textDark),
+              items: branchNames
+                  .map((b) => DropdownMenuItem(value: b, child: Text(b, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedBranch = v);
+              },
+            ),
+          ),
+        ),
+        buildPickerBox(
+          label: 'فصيلة الحيوان',
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: _selectedSpecies,
+              style: const TextStyle(fontFamily: 'TajawalR', fontSize: 13, color: AppColors.textDark),
+              items: speciesOptions
+                  .map((sp) => DropdownMenuItem(value: sp, child: Text(sp)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedSpecies = v);
+              },
+            ),
+          ),
+        ),
+        buildPickerBox(
+          label: 'التاريخ والوقت المفضل',
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _selectedDate,
+                      firstDate: DateTime.now(),
+                      lastDate: DateTime.now().add(const Duration(days: 90)),
+                    );
+                    if (picked != null) setState(() => _selectedDate = picked);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    child: Text(dateLabel, style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12.5)),
+                  ),
+                ),
+              ),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _selectedTime,
+                  style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12.5, color: AppColors.primary),
+                  items: timeOptions
+                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedTime = v);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _handleBookingSubmit() {
+    if (!_formKey.currentState!.validate()) return;
+    final clientName = _nameController.text.trim();
+    final phone = _phoneController.text.trim();
+    final email = _emailController.text.trim();
+    final notes = _messageController.text.trim();
+    final serviceLabel = _preselectedService ?? 'حجز كشف استشاري';
+
+    final deptTag = (serviceLabel.contains('مختبر') || serviceLabel.contains('تحليل') || serviceLabel.contains('مالطية'))
+        ? 'خدمة المختبر'
+        : (serviceLabel.contains('صيدل') || serviceLabel.contains('دواء')
+            ? 'خدمة الصيدلية'
+            : 'خدمة العيادة');
+    final servicesList = <String>{deptTag, serviceLabel}.toList();
+
+    final bookingId = UniqueIdGenerator.next('WEB');
+    try {
+      final vetProv = context.read<VeterinaryProvider>();
+      final dateStr =
+          '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+
+      // التأكد من وجود العميل في سجل العملاء تلقائياً لربط حجزه وفواتيره
+      final clientExists = vetProv.clientsList.any(
+        (c) =>
+            (c['phone']?.toString().trim() ?? '') == phone ||
+            (c['name']?.toString().trim() ?? '') == clientName,
+      );
+      if (!clientExists) {
+        vetProv.addClient(
+          name: clientName,
+          phone: phone,
+          email: email,
+          branch: _selectedBranch,
+        );
+      }
+
+      vetProv.addReservationVisit({
+        'id': bookingId,
+        'source': 'web',
+        'customerName': clientName,
+        'client': clientName,
+        'phone': phone,
+        'email': email,
+        'animal': 'حجز موقع إلكتروني ($_selectedSpecies)',
+        'animalName': 'حجز موقع إلكتروني ($_selectedSpecies)',
+        'species': _selectedSpecies,
+        'selectionMode': 'single',
+        'animalCount': 1,
+        'service': serviceLabel,
+        'services': servicesList,
+        'date': dateStr,
+        'time': _selectedTime,
+        'status': 'معلق',
+        'notes': notes,
+        'branch': _selectedBranch,
+        'clinicCompleted': false,
+      });
+    } on ProviderNotFoundException {
+      // Allow standalone widget test rendering without VeterinaryProvider
+    }
+
+    _nameController.clear();
+    _emailController.clear();
+    _phoneController.clear();
+    _messageController.clear();
+    setState(() {
+      _preselectedService = null;
+      _lastBookingId = bookingId;
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'تم تسجيل طلب الحجز ($bookingId) بنجاح وسيتواصل معك فريق الاستقبال',
+          style: const TextStyle(fontFamily: 'TajawalM'),
+          textDirection: TextDirection.rtl,
+        ),
+        backgroundColor: AppColors.primary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
     );
   }
 
@@ -405,35 +715,43 @@ class _ContactScreenState extends State<ContactScreen>
   // SECTION 3 · Branches Section
   // ─────────────────────────────────────────────
   Widget _buildBranchesSection() {
-    final List<_BranchData> branches = [
-      _BranchData(
-        name: 'مختبر المبادئ البيطري',
-        address: 'الدمام - المنطقة الصناعية - شارع العمال',
-        phone: '056007298 - 0560300721',
-        hours: [
-          _WorkHour('السبت - الخميس', '8:00 ص - 10:00 م'),
-          _WorkHour('الجمعة', '2:00 م - 10:00 م'),
-        ],
-      ),
-      _BranchData(
-        name: 'عيادة المبادئ البيطرية',
-        address: 'الدمام - المنطقة الصناعية - شارع العمال',
-        phone: '056007298 - 0560300721',
-        hours: [
-          _WorkHour('السبت - الخميس', '9:00 ص - 9:00 م'),
-          _WorkHour('الجمعة', '3:00 م - 9:00 م'),
-        ],
-      ),
-      _BranchData(
-        name: 'صيدلية المبادئ البيطرية',
-        address: 'الدمام - المنطقة الصناعية - شارع العمال',
-        phone: '056007298 - 0560300721',
-        hours: [
-          _WorkHour('السبت - الخميس', '8:00 ص - 11:00 م'),
-          _WorkHour('الجمعة', '2:00 م - 11:00 م'),
-        ],
-      ),
-    ];
+    List<_BranchData> branches = [];
+    try {
+      final labProv = context.watch<LabProvider>();
+      final activeBranches = labProv.branches.where((b) => b.isActive).toList();
+      if (activeBranches.isNotEmpty) {
+        branches = activeBranches
+            .map(
+              (b) => _BranchData(
+                name: b.nameAr,
+                address: b.address,
+                phone: b.phone.isNotEmpty ? b.phone : ClinicIdentity.phone,
+                hours: const [
+                  _WorkHour('السبت - الخميس', '8:00 ص - 10:00 م'),
+                  _WorkHour('الجمعة', '2:00 م - 10:00 م'),
+                ],
+              ),
+            )
+            .toList();
+      }
+    } on ProviderNotFoundException {
+      // Fallback to static directory in standalone tests
+    }
+    if (branches.isEmpty) {
+      branches = ClinicIdentity.branchDirectory
+          .map(
+            (b) => _BranchData(
+              name: b['name'] ?? ClinicIdentity.nameAr,
+              address: b['address'] ?? ClinicIdentity.mainAddressAr,
+              phone: b['phone'] ?? ClinicIdentity.phone,
+              hours: const [
+                _WorkHour('السبت - الخميس', '8:00 ص - 10:00 م'),
+                _WorkHour('الجمعة', '2:00 م - 10:00 م'),
+              ],
+            ),
+          )
+          .toList();
+    }
 
     return Container(
       color: Colors.white,
@@ -468,69 +786,17 @@ class _ContactScreenState extends State<ContactScreen>
   // SECTION 4 · CTA Contact Banner
   // ─────────────────────────────────────────────
   Widget _buildCtaBanner() {
-    final List<_PhoneContact> contacts = [
-      _PhoneContact(label: 'العيادة البيطرية', phone: '+966 056021750'),
-      _PhoneContact(label: 'العيادة البيطرية سامح الجنوب', phone: '+966 094292070'),
-      _PhoneContact(label: 'العيادة البيطرية', phone: '+966 0560217508'),
-      _PhoneContact(label: 'العيادة البيطرية أبو آريز', phone: '+966 056451847'),
-    ];
-
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        image: const DecorationImage(
-          image: AssetImage('assets/images/Article7.png'),
-          fit: BoxFit.cover,
-        ),
-        color: AppColors.darkBackground,
-      ),
-      child: Container(
-        width: double.infinity,
-        color: AppColors.primary.withValues(alpha: 0.80),
-        padding: const EdgeInsets.symmetric(vertical: 60, horizontal: 24),
-        child: Column(
-          children: [
-            AnimatedSection(
-              delay: const Duration(milliseconds: 100),
-              child: const Text(
-                'نسعد بتواصلكم معنا',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'TajawalM',
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            AnimatedSection(
-              delay: const Duration(milliseconds: 200),
-              child: const Text(
-                'فريقنا متاح على مدار الساعة للإجابة على استفساراتكم',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'TajawalR',
-                  fontSize: 14,
-                  color: Colors.white70,
-                ),
-              ),
-            ),
-            const SizedBox(height: 36),
-            Wrap(
-              spacing: 20,
-              runSpacing: 16,
-              alignment: WrapAlignment.center,
-              children: contacts.asMap().entries.map((entry) {
-                return AnimatedSection(
-                  delay: Duration(milliseconds: 100 * (entry.key + 1)),
-                  child: _PhoneCard(contact: entry.value),
-                );
-              }).toList(),
-            ),
-          ],
-        ),
-      ),
+    List<Map<String, String>>? liveContacts;
+    try {
+      liveContacts = context.watch<WebsiteSettingsProvider>().contacts;
+    } on ProviderNotFoundException {
+      liveContacts = null;
+    }
+    return CtaBanner(
+      title: 'نسعد بتواصلكم معنا',
+      subtitle: 'فريقنا متاح على مدار الساعة للإجابة على استفساراتكم',
+      backgroundImage: 'assets/images/Article7.png',
+      contacts: buildCtaContacts(liveContacts: liveContacts),
     );
   }
 }
@@ -780,12 +1046,6 @@ class _WorkHour {
   const _WorkHour(this.day, this.time);
 }
 
-class _PhoneContact {
-  final String label;
-  final String phone;
-  const _PhoneContact({required this.label, required this.phone});
-}
-
 // ─────────────────────────────────────────────────────────────────
 // REUSABLE WIDGET: Branch Card
 // ─────────────────────────────────────────────────────────────────
@@ -831,6 +1091,13 @@ class _BranchCardState extends State<_BranchCard> {
                       width: double.infinity,
                       height: 160,
                       fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        height: 160,
+                        color: AppColors.inputBackground,
+                        child: const Center(
+                          child: Icon(Icons.map_outlined, size: 48, color: AppColors.textGray),
+                        ),
+                      ),
                     ),
                   ),
                   // Map button overlaid at bottom of image
@@ -839,7 +1106,7 @@ class _BranchCardState extends State<_BranchCard> {
                     right: 0,
                     left: 0,
                     child: Center(
-                      child: _MapButton(),
+                      child: _MapButton(address: widget.data.address),
                     ),
                   ),
                 ],
@@ -1011,6 +1278,9 @@ class _BranchCardState extends State<_BranchCard> {
 // REUSABLE WIDGET: Map Button
 // ─────────────────────────────────────────────────────────────────
 class _MapButton extends StatefulWidget {
+  final String address;
+  const _MapButton({this.address = ClinicIdentity.mainAddressAr});
+
   @override
   State<_MapButton> createState() => _MapButtonState();
 }
@@ -1018,13 +1288,34 @@ class _MapButton extends StatefulWidget {
 class _MapButtonState extends State<_MapButton> {
   bool _hovered = false;
 
+  Future<void> _openMap() async {
+    final uri = Uri.parse(
+      'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(widget.address)}',
+    );
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.address, style: const TextStyle(fontFamily: 'TajawalM'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(widget.address, style: const TextStyle(fontFamily: 'TajawalM'))),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onTap: () {},
+        onTap: _openMap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1055,85 +1346,6 @@ class _MapButtonState extends State<_MapButton> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────
-// REUSABLE WIDGET: Phone Contact Card (CTA banner)
-// ─────────────────────────────────────────────────────────────────
-class _PhoneCard extends StatefulWidget {
-  final _PhoneContact contact;
-  const _PhoneCard({required this.contact});
-
-  @override
-  State<_PhoneCard> createState() => _PhoneCardState();
-}
-
-class _PhoneCardState extends State<_PhoneCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        width: 220,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: _hovered
-              ? Colors.white.withValues(alpha: 0.22)
-              : Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: _hovered
-                ? Colors.white.withValues(alpha: 0.5)
-                : Colors.white.withValues(alpha: 0.25),
-            width: 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.phone_rounded,
-                color: Colors.white,
-                size: 22,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              widget.contact.label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'TajawalR',
-                fontSize: 12,
-                color: Colors.white70,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              widget.contact.phone,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'TajawalM',
-                fontSize: 15,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-          ],
         ),
       ),
     );

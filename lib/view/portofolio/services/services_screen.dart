@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:veterinary_principles/compnanet/animated_section.dart';
 import 'package:veterinary_principles/compnanet/app_colors.dart';
 import 'package:veterinary_principles/compnanet/app_footer.dart';
 import 'package:veterinary_principles/compnanet/app_navbar.dart';
+import 'package:veterinary_principles/prov/website_settings_provider.dart';
 
 // ─────────────────────────────────────────────
 // Data model
@@ -30,13 +33,13 @@ const List<_ServiceData> _services = [
     title: 'خدمة تحليل المالطية',
     price: 2388,
     description:
-        'تحليل متخصص للكشف عن مرض المالطية (البروسيلا) أحد أهم أسباب الإجهاض والطاعون',
+        'تحليل متخصص للكشف عن مرض المالطية (البروسيلا) أحد أهم أسباب الإجهاض المعدي في المواشي',
   ),
   _ServiceData(
-    title: 'خدمة الفحص الشامل',
-    price: 3000,
+    title: 'خدمة الفحص الدوري للقطيع',
+    price: 2500,
     description:
-        'تجربة متكاملة تشمل جميع المزايا المتقدمة والأفضل قيمة للرعاية المستمرة',
+        'برنامج متابعة دوري للقطيع يشمل الفحوصات الأساسية والتقارير الصحية المعتمدة',
   ),
   _ServiceData(
     title: 'تحليل التزريع البكتيري وحساسية المضادات الحيوية',
@@ -50,7 +53,7 @@ const List<String> _features = [
   'كيمياء الدم الكلي والكبد',
   'فحص نقص العناصر والمعادن',
   'فحص طفيليات الدم',
-  'فحص الطفيليات المعوية (الأدمن)',
+  'فحص الطفيليات المعوية',
 ];
 
 // ─────────────────────────────────────────────
@@ -69,6 +72,7 @@ class _ServicesScreenState extends State<ServicesScreen>
   late AnimationController _headerAnimController;
   late Animation<double> _headerFade;
   late Animation<Offset> _headerSlide;
+  Timer? _headerTimer;
 
   @override
   void initState() {
@@ -88,13 +92,14 @@ class _ServicesScreenState extends State<ServicesScreen>
       parent: _headerAnimController,
       curve: Curves.easeOut,
     ));
-    Future.delayed(const Duration(milliseconds: 100), () {
+    _headerTimer = Timer(const Duration(milliseconds: 100), () {
       if (mounted) _headerAnimController.forward();
     });
   }
 
   @override
   void dispose() {
+    _headerTimer?.cancel();
     _scrollController.dispose();
     _headerAnimController.dispose();
     super.dispose();
@@ -102,27 +107,24 @@ class _ServicesScreenState extends State<ServicesScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: AppColors.inputBackground,
-        body: Column(
-          children: [
-            AppNavbar(currentIndex: 2),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                child: Column(
-                  children: [
-                    _buildPageHeader(),
-                    _buildServicesSection(context),
-                    const AppFooter(),
-                  ],
-                ),
+    return Scaffold(
+      backgroundColor: AppColors.inputBackground,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 2),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  _buildPageHeader(),
+                  _buildServicesSection(context),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -192,12 +194,25 @@ class _ServicesScreenState extends State<ServicesScreen>
   // ── Services Grid Section ────────────────────
   Widget _buildServicesSection(BuildContext context) {
     final double screenWidth = MediaQuery.of(context).size.width;
+    WebsiteSettingsProvider? webProv;
+    try {
+      webProv = context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      webProv = null;
+    }
 
-    // Build 12 cards by repeating the 4 service types x 3 rows
-    final List<_ServiceData> allServices = List.generate(
-      12,
-      (i) => _services[i % _services.length],
-    );
+    final List<_ServiceData> allServices =
+        (webProv != null && webProv.servicePackages.isNotEmpty)
+            ? webProv.servicePackages
+                .map(
+                  (s) => _ServiceData(
+                    title: (s['title'] ?? '').toString(),
+                    price: (s['price'] as num?)?.toInt() ?? 0,
+                    description: (s['description'] ?? '').toString(),
+                  ),
+                )
+                .toList()
+            : _services;
 
     int crossAxisCount;
     if (screenWidth >= 1100) {
@@ -398,7 +413,12 @@ class _ServiceCardState extends State<_ServiceCard> {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () {},
+                        onPressed: () {
+                          Navigator.of(context).pushNamed(
+                            '/contact',
+                            arguments: {'service': widget.data.title},
+                          );
+                        },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF27AE60),
                           foregroundColor: Colors.white,

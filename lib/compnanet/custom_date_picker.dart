@@ -59,11 +59,18 @@ class _CustomDatePickerState extends State<CustomDatePicker> {
 
   Future<void> _selectDate(BuildContext context) async {
     final ThemeData theme = Theme.of(context);
+    final DateTime firstDate = DateTime(1900);
+    final DateTime lastDate = DateTime.now();
+    DateTime initialDate =
+        widget.selectedDate ?? DateTime(lastDate.year - 20, lastDate.month, lastDate.day);
+    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
+    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
+
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: widget.selectedDate ?? DateTime.now().subtract(const Duration(days: 365 * 20)),
-      firstDate: DateTime(1900),
-      lastDate: DateTime.now(),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
       builder: (context, child) {
         return Theme(
           data: theme.copyWith(
@@ -82,7 +89,9 @@ class _CustomDatePickerState extends State<CustomDatePicker> {
         );
       },
     );
+    if (!mounted) return;
     if (picked != null && picked != widget.selectedDate) {
+      _controller.text = _formatDate(picked);
       widget.onDateSelected(picked);
     }
   }

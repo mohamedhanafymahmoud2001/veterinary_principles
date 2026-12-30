@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:veterinary_principles/compnanet/app_colors.dart';
 import 'package:veterinary_principles/compnanet/app_footer.dart';
 import 'package:veterinary_principles/compnanet/app_navbar.dart';
+import 'package:veterinary_principles/prov/website_settings_provider.dart';
 
 // ─────────────────────────────────────────────
 // Article Detail Data Model
@@ -37,6 +40,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
   late Animation<Offset> _slideAnim;
+  bool _localSaved = false;
 
   @override
   void initState() {
@@ -59,30 +63,81 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
     super.dispose();
   }
 
+  WebsiteSettingsProvider? _maybeWebProv(BuildContext context) {
+    try {
+      return context.watch<WebsiteSettingsProvider>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  void _navigateBack() {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+    } else {
+      nav.pushReplacementNamed('/blog');
+    }
+  }
+
+  Future<void> _shareArticle() async {
+    final text = '${widget.article.title}\n\n${widget.article.body}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'تم نسخ نص المقالة للمشاركة بنجاح',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+        ),
+        backgroundColor: AppColors.primary,
+      ),
+    );
+  }
+
+  void _toggleSave() {
+    try {
+      final webProv = context.read<WebsiteSettingsProvider>();
+      webProv.toggleBookmark(widget.article.title);
+      final savedNow = webProv.isBookmarked(widget.article.title);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            savedNow ? 'تم حفظ المقالة في المفضلة' : 'تمت إزالة المقالة من المفضلة',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+          ),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    } on ProviderNotFoundException {
+      setState(() => _localSaved = !_localSaved);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: Colors.white,
-        body: Column(
-          children: [
-            const AppNavbar(currentIndex: 3),
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    // Hero Image
-                    _buildHeroImage(),
-                    // Article Content
-                    _buildContent(),
-                    const AppFooter(),
-                  ],
-                ),
+    final webProv = _maybeWebProv(context);
+    final isSaved = webProv?.isBookmarked(widget.article.title) ?? _localSaved;
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Column(
+        children: [
+          const AppNavbar(currentIndex: 3),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  _buildHeroImage(),
+                  _buildContent(isSaved),
+                  const AppFooter(),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -122,19 +177,22 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
           ),
         ),
         // Back button
-        Positioned(
+        PositionedDirectional(
           top: 16,
-          left: 16,
-          child: GestureDetector(
-            onTap: () => Navigator.of(context).pop(),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.2),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
+          end: 16,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: _navigateBack,
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
+                ),
+                child: const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
               ),
-              child: const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
             ),
           ),
         ),
@@ -186,7 +244,7 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
     );
   }
 
-  Widget _buildContent() {
+  Widget _buildContent(bool isSaved) {
     return FadeTransition(
       opacity: _fadeAnim,
       child: Padding(
@@ -199,7 +257,6 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
               // Article body text
               Text(
                 widget.article.body,
-                textAlign: TextAlign.right,
                 style: const TextStyle(
                   fontFamily: 'TajawalR',
                   fontSize: 15,
@@ -208,24 +265,34 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
                 ),
               ),
               const SizedBox(height: 40),
-              // Divider
               const Divider(height: 1, thickness: 1, color: Color(0xFFEEEEEE)),
               const SizedBox(height: 24),
-              // Share / Back Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Share / Save / Back Row
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
                 children: [
-                  // Share
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _actionBtn(Icons.share_outlined, 'مشاركة'),
+                      _actionBtn(
+                        icon: Icons.share_outlined,
+                        label: 'مشاركة',
+                        onTap: _shareArticle,
+                      ),
                       const SizedBox(width: 12),
-                      _actionBtn(Icons.bookmark_border_outlined, 'حفظ'),
+                      _actionBtn(
+                        icon: isSaved ? Icons.bookmark : Icons.bookmark_border_outlined,
+                        label: isSaved ? 'تم الحفظ' : 'حفظ',
+                        active: isSaved,
+                        onTap: _toggleSave,
+                      ),
                     ],
                   ),
-                  // Back to blog
                   TextButton.icon(
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: _navigateBack,
                     icon: const Icon(Icons.arrow_forward_ios, size: 13, color: AppColors.primary),
                     label: const Text(
                       'العودة للمقالات',
@@ -246,28 +313,48 @@ class _ArticleDetailScreenState extends State<ArticleDetailScreen>
     );
   }
 
-  Widget _actionBtn(IconData icon, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.inputBackground,
+  Widget _actionBtn({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool active = false,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE0E0E0)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: AppColors.textGray),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              fontFamily: 'TajawalR',
-              fontSize: 12,
-              color: AppColors.textGray,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: active
+                ? AppColors.primary.withValues(alpha: 0.1)
+                : AppColors.inputBackground,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: active ? AppColors.primary : const Color(0xFFE0E0E0),
             ),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: active ? AppColors.primary : AppColors.textGray,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: active ? 'TajawalM' : 'TajawalR',
+                  fontSize: 12,
+                  color: active ? AppColors.primary : AppColors.textGray,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

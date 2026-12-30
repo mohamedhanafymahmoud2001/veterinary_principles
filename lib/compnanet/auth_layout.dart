@@ -172,6 +172,8 @@ class AuthLayout extends StatelessWidget {
                         child: Image.asset(
                           'assets/images/logo.png',
                           fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Icon(Icons.pets, color: AppColors.primary),
                         ),
                       ),
                     ),
@@ -207,4 +209,71 @@ class AuthLayout extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared inline feedback banner for authentication forms when an auth action fails.
+class AuthErrorBanner extends StatelessWidget {
+  final String? errorMessage;
+  final VoidCallback? onDismiss;
+
+  const AuthErrorBanner({
+    super.key,
+    required this.errorMessage,
+    this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final msg = errorMessage?.trim();
+    if (msg == null || msg.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.red.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.red.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: AppColors.red, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              msg,
+              style: const TextStyle(
+                fontFamily: 'TajawalM',
+                fontSize: 13,
+                color: AppColors.red,
+              ),
+            ),
+          ),
+          if (onDismiss != null)
+            IconButton(
+              onPressed: onDismiss,
+              icon: const Icon(Icons.close, size: 16, color: AppColors.red),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              tooltip: 'إغلاق',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows an error SnackBar using the current failure message.
+void showAuthErrorSnackBar(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontFamily: 'TajawalM', color: AppColors.white),
+      ),
+      backgroundColor: AppColors.red,
+    ),
+  );
 }

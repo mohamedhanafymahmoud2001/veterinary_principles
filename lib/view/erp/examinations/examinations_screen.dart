@@ -17,18 +17,6 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
   int _currentPage = 1;
   static const int _itemsPerPage = 6;
 
-  final List<Map<String, dynamic>> _examinations = [
-    {'name': 'كشف جلدية', 'species': 'إبل', 'price': 23},
-    {'name': 'كشف جلدية', 'species': 'إبل', 'price': 23},
-    {'name': 'كشف جلدية', 'species': 'إبل', 'price': 23},
-    {'name': 'كشف جلدية', 'species': 'إبل', 'price': 23},
-    {'name': 'كشف جلدية', 'species': 'إبل', 'price': 23},
-    {'name': 'كشف عيون', 'species': 'ماعز', 'price': 30},
-    {'name': 'كشف عيون', 'species': 'ماعز', 'price': 30},
-    {'name': 'كشف أسنان', 'species': 'خراف', 'price': 15},
-    {'name': 'كشف قلب', 'species': 'قطط', 'price': 40},
-  ];
-
   @override
   void dispose() {
     _searchController.dispose();
@@ -37,22 +25,25 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
 
   void _showAddEditDialog(BuildContext ctx,
       [Map<String, dynamic>? old, int? index]) {
-    final nameCtrl = TextEditingController(text: old?['name']);
+    final nameCtrl = TextEditingController(text: old?['name']?.toString());
     final priceCtrl =
         TextEditingController(text: old != null ? '${old['price']}' : '');
     final provider = ctx.read<VeterinaryProvider>();
     final speciesList = provider.speciesList;
-    String? selectedSpecies = old?['species'];
+    String? selectedSpecies = old?['species']?.toString();
     if (selectedSpecies == null || !speciesList.contains(selectedSpecies)) {
       selectedSpecies = speciesList.isNotEmpty ? speciesList.first : null;
     }
     final isEdit = old != null;
+    String? validationError;
 
     showDialog(
       context: ctx,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (context) => StatefulBuilder(
-        builder: (context, setS) => Directionality(
+      builder: (context) => ErpManagedControllers(
+        controllers: [nameCtrl, priceCtrl],
+        child: StatefulBuilder(
+          builder: (context, setS) => Directionality(
           textDirection: TextDirection.rtl,
           child: Dialog(
             backgroundColor: Colors.white,
@@ -99,34 +90,44 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
                   ErpDialogField(
                     controller: priceCtrl,
                     hint: 'سعر الكشف السريري (بالريال)',
-                    keyboardType: TextInputType.number,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     prefixIcon: Icons.attach_money,
                   ),
-                  const SizedBox(height: 26),
+                  if (validationError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      validationError!,
+                      style: const TextStyle(fontFamily: 'TajawalM', fontSize: 12, color: Colors.red),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
                   Center(
                     child: ErpDialogSubmitButton(
                       onPressed: speciesList.isEmpty
                           ? null
                           : () {
                               final name = nameCtrl.text.trim();
-                              final price =
-                                  double.tryParse(priceCtrl.text.trim()) ?? 0;
-                              if (name.isNotEmpty && selectedSpecies != null) {
-                                final item = {
-                                  'name': name,
-                                  'species': selectedSpecies!,
-                                  'price': price,
-                                };
-                                setState(() {
-                                  if (isEdit && index != null) {
-                                    _examinations[index] = item;
-                                  } else {
-                                    _examinations.add(item);
-                                  }
-                                  _currentPage = 1;
-                                });
-                                Navigator.of(context).pop();
+                              final rawPrice = normalizeAsciiDigits(priceCtrl.text);
+                              final price = double.tryParse(rawPrice);
+                              if (name.isEmpty) {
+                                setS(() => validationError = 'الرجاء إدخال اسم الكشف');
+                                return;
                               }
+                              if (rawPrice.isEmpty || price == null || price <= 0 || !price.isFinite) {
+                                setS(() => validationError = 'الرجاء إدخال سعر صحيح أكبر من صفر');
+                                return;
+                              }
+                              if (selectedSpecies == null) {
+                                setS(() => validationError = 'الرجاء اختيار الفصيلة');
+                                return;
+                              }
+                              if (isEdit && index != null) {
+                                provider.updateExamination(index, name, selectedSpecies!, price);
+                              } else {
+                                provider.addExamination(name, selectedSpecies!, price);
+                              }
+                              setState(() => _currentPage = 1);
+                              Navigator.of(context).pop();
                             },
                     ),
                   ),
@@ -134,6 +135,7 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -148,7 +150,7 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
         child: ErpDeleteDialog(
           itemName: name,
           onDelete: () {
-            setState(() => _examinations.removeAt(index));
+            ctx.read<VeterinaryProvider>().deleteExamination(index);
             Navigator.of(context).pop();
           },
         ),
@@ -158,10 +160,13 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _examinations
-        .where((e) =>
-            e['name'].toLowerCase().contains(_searchQuery.toLowerCase()))
-        .toList();
+    final allExaminations = context.watch<VeterinaryProvider>().examinationsList;
+    final filtered = allExaminations.where((e) {
+      final q = _searchQuery.toLowerCase();
+      if (q.isEmpty) return true;
+      return e['name'].toString().toLowerCase().contains(q) ||
+          (e['species'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
 
     final int totalPages =
         (filtered.length / _itemsPerPage).ceil().clamp(1, 9999);
@@ -216,13 +221,13 @@ class _ExaminationsScreenState extends State<ExaminationsScreen> {
                             gridDelegate:
                                 const SliverGridDelegateWithMaxCrossAxisExtent(
                               maxCrossAxisExtent: 260,
-                              mainAxisExtent: 105,
+                              mainAxisExtent: 128,
                               crossAxisSpacing: 14,
                               mainAxisSpacing: 14,
                             ),
                             itemBuilder: (context, i) {
                               final exam = paginated[i];
-                              final globalIndex = _examinations.indexOf(exam);
+                              final globalIndex = allExaminations.indexOf(exam);
                               return ErpItemCard(
                                 name: exam['name'],
                                 species: exam['species'],

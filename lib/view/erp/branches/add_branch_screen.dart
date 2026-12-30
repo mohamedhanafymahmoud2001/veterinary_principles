@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../core/clinic_identity.dart';
+import '../../../models/lab_models_enhanced.dart';
+import '../../../prov/lab_provider.dart';
+import '../erp_shared_widgets.dart';
 
 class AddBranchScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -12,62 +17,49 @@ class AddBranchScreen extends StatefulWidget {
 class _AddBranchScreenState extends State<AddBranchScreen> {
   // Basic Info
   final _nameController = TextEditingController();
+  final _addressController = TextEditingController();
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   String? _selectedDepartment;
   String? _selectedManager;
-  int _capacity = 0;
+  int _capacity = 40;
+  bool _isPaused = false;
+  String? _nameError;
 
   // Work Hours
   final Map<String, Map<String, dynamic>> _workDays = {
-    'Sat': {'ar': 'السبت', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Sun': {'ar': 'الأحد', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Mon': {'ar': 'الإثنين', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Tus': {'ar': 'الثلاثاء', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Wed': {'ar': 'الأربعاء', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Thur': {'ar': 'الخميس', 'open': false, 'from': '00:00', 'to': '00:00'},
-    'Fri': {'ar': 'الجمعة', 'open': true, 'from': '05:00 PM', 'to': '90:00 AM'},
+    'Sat': {'ar': 'السبت', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Sun': {'ar': 'الأحد', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Mon': {'ar': 'الإثنين', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Tue': {'ar': 'الثلاثاء', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Wed': {'ar': 'الأربعاء', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Thu': {'ar': 'الخميس', 'open': true, 'from': '09:00 AM', 'to': '09:00 PM'},
+    'Fri': {'ar': 'الجمعة', 'open': false, 'from': '04:00 PM', 'to': '10:00 PM'},
   };
 
-  // Employees
-  final List<Map<String, dynamic>> _employees = [
+  // Staff directory options for branch assignment
+  final List<Map<String, dynamic>> _staffCatalog = [
     {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
+      'name': 'د. محمد بن عبدالعزيز الشمري',
+      'phone': '0558028254',
+      'role': 'طبيب بيطري استشاري',
       'active': true,
     },
     {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
+      'name': 'د. سارة بنت أحمد المطيري',
+      'phone': '0593347161',
+      'role': 'أخصائي تحاليل مخبرية',
       'active': true,
     },
     {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
-      'active': false,
-    },
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
+      'name': 'أحمد موظف الاستقبال',
+      'phone': '0560300721',
+      'role': 'موظف استقبال',
       'active': true,
-    },
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
-      'active': true,
-    },
-    {
-      'name': 'محمد خالد ابن سلمان',
-      'phone': '+20 182763542',
-      'role': 'موظف إستقبال',
-      'active': false,
     },
   ];
+  final List<Map<String, dynamic>> _employees = [];
+  String? _pendingStaffName;
 
   bool _showPauseDialog = false;
 
@@ -79,10 +71,148 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
   ];
 
   final List<String> _managers = [
-    'محمد خالد ابن سلمان',
+    'د. محمد بن عبدالعزيز الشمري',
     'أحمد محمد العتيبي',
     'فهد عبدالله الغامدي',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _employees.addAll(_staffCatalog.take(2).map((e) => Map<String, dynamic>.from(e)));
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _addressController.dispose();
+    _phoneController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  void _showAddManagerDialog() {
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => ErpManagedControllers(
+        controllers: [ctrl],
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            title: const Text('إضافة مدير فرع جديد', style: TextStyle(fontFamily: 'TajawalM', fontWeight: FontWeight.bold)),
+            content: TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(labelText: 'اسم المدير *', border: OutlineInputBorder()),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                onPressed: () {
+                  final val = ctrl.text.trim();
+                  if (val.isEmpty) return;
+                  setState(() {
+                    if (!_managers.contains(val)) _managers.add(val);
+                    _selectedManager = val;
+                  });
+                  Navigator.pop(ctx);
+                },
+                child: const Text('إضافة'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _addSelectedEmployee() {
+    final targetName = _pendingStaffName ?? (_staffCatalog.isNotEmpty ? _staffCatalog.first['name'].toString() : null);
+    if (targetName == null) return;
+    final staff = _staffCatalog.firstWhere((e) => e['name'] == targetName, orElse: () => {});
+    if (staff.isEmpty) return;
+    if (_employees.any((e) => e['name'] == staff['name'])) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('الموظف مضاف مسبقاً لقائمة الفرع')));
+      return;
+    }
+    setState(() {
+      _employees.add(Map<String, dynamic>.from(staff));
+    });
+  }
+
+  Future<void> _pickWorkTime(String dayKey, String field) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: field == 'from' ? const TimeOfDay(hour: 9, minute: 0) : const TimeOfDay(hour: 21, minute: 0),
+    );
+    if (picked == null || !mounted) return;
+    final hour12 = picked.hourOfPeriod == 0 ? 12 : picked.hourOfPeriod;
+    final period = picked.period == DayPeriod.am ? 'AM' : 'PM';
+    final formatted = '${hour12.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')} $period';
+    setState(() {
+      _workDays[dayKey]![field] = formatted;
+      _workDays[dayKey]!['open'] = true;
+    });
+  }
+
+  void _submitNewBranch() {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _nameError = 'يرجى إدخال اسم الفرع أولاً');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يرجى إدخال اسم الفرع أولاً'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    if (_nameError != null) {
+      setState(() => _nameError = null);
+    }
+    if (email.isNotEmpty && !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('صيغة البريد الإلكتروني غير صحيحة'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    final prov = context.read<LabProvider>();
+    final isLabDept = (_selectedDepartment ?? '').contains('المختبر');
+    final branchId = UniqueIdGenerator.next('BR');
+    prov.addBranch(
+      LabBranch(
+        id: branchId,
+        nameAr: name,
+        nameEn: name,
+        code: branchId,
+        address: _addressController.text.trim().isEmpty
+            ? ClinicIdentity.mainAddressAr
+            : _addressController.text.trim(),
+        phone: _phoneController.text.trim().isEmpty
+            ? ClinicIdentity.phone
+            : _phoneController.text.trim(),
+        email: email.isEmpty ? ClinicIdentity.email : email,
+        managerName: _selectedManager ?? _managers.first,
+        deviceIds: isLabDept
+            ? prov.devices.take(2).map((d) => d.id).toList()
+            : const [],
+        testCodes: isLabDept
+            ? prov.testDefinitions.take(4).map((t) => t.code).toList()
+            : const ['CBC'],
+        isMainLab: false,
+        isActive: !_isPaused,
+        timeZone: 'Asia/Riyadh',
+      ),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('تم إضافة الفرع "$name" وربطه بالمختبر بنجاح'),
+        backgroundColor: const Color(0xFF0F6224),
+      ),
+    );
+    widget.onBack();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,14 +268,17 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                           ),
                         ],
                       )
-                    : Row(
+                    : Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 8,
                         children: [
                           _Breadcrumb(items: const [
                             'الرئيسية',
                             'إدارة الأفرع والأقسام',
                             'إنشاء فرع جديد',
                           ]),
-                          const Spacer(),
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 6),
@@ -155,16 +288,20 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                               border: Border.all(color: const Color(0xFFFFE082)),
                             ),
                             child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: const [
                                 Icon(Icons.info_outline,
                                     size: 14, color: Color(0xFFF57C00)),
                                 SizedBox(width: 6),
-                                Text(
-                                  'لاحظ عند إضافة الفرع يمكنك تحديث البيانات الأساسية لاحقا',
-                                  style: TextStyle(
-                                    fontFamily: 'TajawalR',
-                                    fontSize: 11,
-                                    color: Color(0xFF795548),
+                                Flexible(
+                                  child: Text(
+                                    'لاحظ عند إضافة الفرع يمكنك تحديث البيانات الأساسية لاحقا',
+                                    style: TextStyle(
+                                      fontFamily: 'TajawalR',
+                                      fontSize: 11,
+                                      color: Color(0xFF795548),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
@@ -186,10 +323,11 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: _ActionButton(
-                              label: 'إيقاف عمل الفرع مؤقتا',
-                              color: AppColors.primary,
-                              onTap: () =>
-                                  setState(() => _showPauseDialog = true),
+                              label: _isPaused ? 'تفعيل عمل الفرع' : 'إيقاف عمل الفرع مؤقتا',
+                              color: _isPaused ? Colors.orange.shade800 : AppColors.primary,
+                              onTap: () => _isPaused
+                                  ? setState(() => _isPaused = false)
+                                  : setState(() => _showPauseDialog = true),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -198,13 +336,7 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                             child: _ActionButton(
                               label: 'إضافة الفرع للنظام',
                               color: const Color(0xFF2E7D32),
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      content: Text('تم إضافة الفرع بنجاح')),
-                                );
-                                widget.onBack();
-                              },
+                              onTap: _submitNewBranch,
                             ),
                           ),
                         ],
@@ -212,22 +344,17 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                     : Row(
                         children: [
                           _ActionButton(
-                            label: 'إيقاف عمل الفرع مؤقتا',
-                            color: AppColors.primary,
-                            onTap: () =>
-                                setState(() => _showPauseDialog = true),
+                            label: _isPaused ? 'تفعيل عمل الفرع' : 'إيقاف عمل الفرع مؤقتا',
+                            color: _isPaused ? Colors.orange.shade800 : AppColors.primary,
+                            onTap: () => _isPaused
+                                ? setState(() => _isPaused = false)
+                                : setState(() => _showPauseDialog = true),
                           ),
                           const SizedBox(width: 10),
                           _ActionButton(
                             label: 'إضافة الفرع للنظام',
                             color: const Color(0xFF2E7D32),
-                            onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                    content: Text('تم إضافة الفرع بنجاح')),
-                              );
-                              widget.onBack();
-                            },
+                            onTap: _submitNewBranch,
                           ),
                         ],
                       ),
@@ -242,6 +369,11 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                     builder: (context) {
                       final Widget col1BasicInfo = _BasicInfoPanel(
                         nameController: _nameController,
+                        nameError: _nameError,
+                        onNameChanged: (_) {
+                          if (_nameError != null) setState(() => _nameError = null);
+                        },
+                        addressController: _addressController,
                         phoneController: _phoneController,
                         emailController: _emailController,
                         departments: _departments,
@@ -252,6 +384,7 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                         selectedManager: _selectedManager,
                         onManagerChanged: (v) =>
                             setState(() => _selectedManager = v),
+                        onAddManager: _showAddManagerDialog,
                         capacity: _capacity,
                         onCapacityChanged: (v) =>
                             setState(() => _capacity = v),
@@ -263,9 +396,19 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
                           _workDays[day]!['open'] =
                               !_workDays[day]!['open'];
                         }),
+                        onPickTime: _pickWorkTime,
                       );
 
-                      final Widget col3Employees = _EmployeesPanel(employees: _employees);
+                      final Widget col3Employees = _EmployeesPanel(
+                        employees: _employees,
+                        staffCatalog: _staffCatalog,
+                        selectedStaffName: _pendingStaffName,
+                        onSelectStaff: (v) => setState(() => _pendingStaffName = v),
+                        onAddStaff: _addSelectedEmployee,
+                        onToggleEmployee: (idx) => setState(() {
+                          _employees[idx]['active'] = !(_employees[idx]['active'] == true);
+                        }),
+                      );
 
                       if (screenWidth >= 1100) {
                         // Desktop: 3-column layout
@@ -321,6 +464,10 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
           // Pause Dialog Overlay
           if (_showPauseDialog)
             _PauseDialog(
+              onConfirmPause: () => setState(() {
+                _isPaused = true;
+                _showPauseDialog = false;
+              }),
               onClose: () => setState(() => _showPauseDialog = false),
             ),
         ],
@@ -332,6 +479,9 @@ class _AddBranchScreenState extends State<AddBranchScreen> {
 // ─────────────────────────── BASIC INFO PANEL ───────────────────────────
 class _BasicInfoPanel extends StatelessWidget {
   final TextEditingController nameController;
+  final String? nameError;
+  final ValueChanged<String>? onNameChanged;
+  final TextEditingController addressController;
   final TextEditingController phoneController;
   final TextEditingController emailController;
   final List<String> departments;
@@ -340,11 +490,15 @@ class _BasicInfoPanel extends StatelessWidget {
   final List<String> managers;
   final String? selectedManager;
   final void Function(String?) onManagerChanged;
+  final VoidCallback onAddManager;
   final int capacity;
   final void Function(int) onCapacityChanged;
 
   const _BasicInfoPanel({
     required this.nameController,
+    this.nameError,
+    this.onNameChanged,
+    required this.addressController,
     required this.phoneController,
     required this.emailController,
     required this.departments,
@@ -353,6 +507,7 @@ class _BasicInfoPanel extends StatelessWidget {
     required this.managers,
     required this.selectedManager,
     required this.onManagerChanged,
+    required this.onAddManager,
     required this.capacity,
     required this.onCapacityChanged,
   });
@@ -366,18 +521,21 @@ class _BasicInfoPanel extends StatelessWidget {
         children: [
           _FieldLabel(label: 'اسم الفرع :'),
           _ElegantTextField(
-              controller: nameController, hint: 'ادخل اسم الفرع'),
+              controller: nameController,
+              hint: 'ادخل اسم الفرع',
+              errorText: nameError,
+              onChanged: onNameChanged),
+          const SizedBox(height: 14),
+
+          _FieldLabel(label: 'العنوان :'),
+          _ElegantTextField(
+              controller: addressController, hint: 'المدينة - الحي - الشارع'),
           const SizedBox(height: 14),
 
           _FieldLabel(label: 'الأقسام المتاحة :'),
           _ElegantDropdown(
             hint: 'حدد اقسام الفرع',
-            items: const [
-              'العيادة الطبية',
-              'الصيدلية',
-              'المختبر',
-              'الإستقبال'
-            ],
+            items: departments,
             value: selectedDepartment,
             onChanged: onDepartmentChanged,
           ),
@@ -387,14 +545,17 @@ class _BasicInfoPanel extends StatelessWidget {
           Row(
             children: [
               // + button
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2E7D32),
-                  borderRadius: BorderRadius.circular(8),
+              GestureDetector(
+                onTap: onAddManager,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2E7D32),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.add, color: Colors.white, size: 20),
                 ),
-                child: const Icon(Icons.add, color: Colors.white, size: 20),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -408,29 +569,24 @@ class _BasicInfoPanel extends StatelessWidget {
             ],
           ),
 
-          // Manager info card (if selected)
-          if (selectedManager != null) ...[
-            const SizedBox(height: 10),
-            _ManagerCard(name: selectedManager!),
-          ] else ...[
-            const SizedBox(height: 10),
-            _ManagerCard(name: 'محمد خالد ابن سلمان'),
-          ],
+          // Manager info card
+          const SizedBox(height: 10),
+          _ManagerCard(name: selectedManager ?? managers.first),
           const SizedBox(height: 14),
 
           _FieldLabel(label: 'رقم الجوال :'),
           _ElegantTextField(
-              controller: phoneController, hint: 'رقم الجوال'),
+              controller: phoneController, hint: '05XXXXXXXX'),
           const SizedBox(height: 14),
 
           _FieldLabel(label: 'البريد الإلكتروني :'),
           _ElegantTextField(
-              controller: emailController, hint: 'عنوان البريد'),
+              controller: emailController, hint: 'info@almabadi.sa'),
           const SizedBox(height: 14),
 
           _FieldLabel(label: 'الطاقة الإستيعابية :'),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: const Color(0xFFF4F6F8),
               borderRadius: BorderRadius.circular(8),
@@ -444,11 +600,20 @@ class _BasicInfoPanel extends StatelessWidget {
                         fontSize: 12,
                         color: AppColors.textGray)),
                 const Spacer(),
+                IconButton(
+                  icon: const Icon(Icons.remove_circle_outline, size: 18),
+                  onPressed: capacity > 0 ? () => onCapacityChanged(capacity - 5) : null,
+                ),
                 Text('$capacity',
                     style: const TextStyle(
                         fontFamily: 'TajawalM',
-                        fontSize: 12,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
                         color: AppColors.textDark)),
+                IconButton(
+                  icon: const Icon(Icons.add_circle_outline, size: 18, color: Color(0xFF2E7D32)),
+                  onPressed: () => onCapacityChanged(capacity + 5),
+                ),
               ],
             ),
           ),
@@ -488,10 +653,12 @@ class _BasicInfoPanel extends StatelessWidget {
 class _WorkHoursPanel extends StatelessWidget {
   final Map<String, Map<String, dynamic>> workDays;
   final void Function(String) onToggle;
+  final Future<void> Function(String dayKey, String field) onPickTime;
 
   const _WorkHoursPanel({
     required this.workDays,
     required this.onToggle,
+    required this.onPickTime,
   });
 
   @override
@@ -543,14 +710,15 @@ class _WorkHoursPanel extends StatelessWidget {
                 children: [
                   Expanded(
                       child: _DayRow(
-                          dayKey: left.key, data: left.value, onToggle: onToggle)),
+                          dayKey: left.key, data: left.value, onToggle: onToggle, onPickTime: onPickTime)),
                   if (right != null) ...[
                     const SizedBox(width: 8),
                     Expanded(
                         child: _DayRow(
                             dayKey: right.key,
                             data: right.value,
-                            onToggle: onToggle)),
+                            onToggle: onToggle,
+                            onPickTime: onPickTime)),
                   ],
                 ],
               ),
@@ -566,11 +734,13 @@ class _DayRow extends StatelessWidget {
   final String dayKey;
   final Map<String, dynamic> data;
   final void Function(String) onToggle;
+  final Future<void> Function(String dayKey, String field) onPickTime;
 
   const _DayRow({
     required this.dayKey,
     required this.data,
     required this.onToggle,
+    required this.onPickTime,
   });
 
   @override
@@ -588,13 +758,17 @@ class _DayRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                dayKey,
-                style: const TextStyle(
-                    fontFamily: 'TajawalM',
-                    fontSize: 12,
-                    color: AppColors.textDark),
+              Flexible(
+                child: Text(
+                  (data['ar'] ?? dayKey).toString(),
+                  style: const TextStyle(
+                      fontFamily: 'TajawalM',
+                      fontSize: 12,
+                      color: AppColors.textDark),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              const SizedBox(width: 4),
               const Spacer(),
               if (!isOpen)
                 Container(
@@ -661,7 +835,10 @@ class _DayRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Row(
+          Wrap(
+            spacing: 4,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('من',
                   style: TextStyle(
@@ -669,27 +846,35 @@ class _DayRow extends StatelessWidget {
                       fontSize: 10,
                       color: AppColors.textGray)),
               const SizedBox(width: 4),
-              Text(
-                isOpen ? data['from'] : '00 : 00',
-                style: TextStyle(
-                  fontFamily: 'TajawalM',
-                  fontSize: 11,
-                  color: isOpen ? AppColors.primary : AppColors.textGray,
+              InkWell(
+                onTap: () => onPickTime(dayKey, 'from'),
+                child: Text(
+                  isOpen ? data['from'] : '00 : 00',
+                  style: TextStyle(
+                    fontFamily: 'TajawalM',
+                    fontSize: 11,
+                    color: isOpen ? AppColors.primary : AppColors.textGray,
+                    decoration: isOpen ? TextDecoration.underline : null,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              const Text('الي',
+              const Text('إلى',
                   style: TextStyle(
                       fontFamily: 'TajawalR',
                       fontSize: 10,
                       color: AppColors.textGray)),
               const SizedBox(width: 4),
-              Text(
-                isOpen ? data['to'] : '00 : 00',
-                style: TextStyle(
-                  fontFamily: 'TajawalM',
-                  fontSize: 11,
-                  color: isOpen ? AppColors.primary : AppColors.textGray,
+              InkWell(
+                onTap: () => onPickTime(dayKey, 'to'),
+                child: Text(
+                  isOpen ? data['to'] : '00 : 00',
+                  style: TextStyle(
+                    fontFamily: 'TajawalM',
+                    fontSize: 11,
+                    color: isOpen ? AppColors.primary : AppColors.textGray,
+                    decoration: isOpen ? TextDecoration.underline : null,
+                  ),
                 ),
               ),
             ],
@@ -703,7 +888,20 @@ class _DayRow extends StatelessWidget {
 // ─────────────────────────── EMPLOYEES PANEL ───────────────────────────
 class _EmployeesPanel extends StatelessWidget {
   final List<Map<String, dynamic>> employees;
-  const _EmployeesPanel({required this.employees});
+  final List<Map<String, dynamic>> staffCatalog;
+  final String? selectedStaffName;
+  final void Function(String?) onSelectStaff;
+  final VoidCallback onAddStaff;
+  final void Function(int) onToggleEmployee;
+
+  const _EmployeesPanel({
+    required this.employees,
+    required this.staffCatalog,
+    required this.selectedStaffName,
+    required this.onSelectStaff,
+    required this.onAddStaff,
+    required this.onToggleEmployee,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -722,41 +920,40 @@ class _EmployeesPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2E7D32),
-                  borderRadius: BorderRadius.circular(8),
+              GestureDetector(
+                onTap: onAddStaff,
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2E7D32),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.add, color: Colors.white, size: 20),
                 ),
-                child: const Icon(Icons.add, color: Colors.white, size: 20),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Container(
-                  height: 36,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF4F6F8),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0xFFE0E0E0)),
-                  ),
-                  child: const Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      'اختر الموظف',
-                      style: TextStyle(
-                          fontFamily: 'TajawalR',
-                          fontSize: 12,
-                          color: AppColors.textGray),
-                    ),
-                  ),
+                child: _ElegantDropdown(
+                  hint: 'اختر الموظف',
+                  items: staffCatalog.map((e) => e['name'].toString()).toList(),
+                  value: selectedStaffName,
+                  onChanged: onSelectStaff,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          ...employees.map((emp) => _EmployeeRow(employee: emp)).toList(),
+          if (employees.isEmpty)
+            const Text('لم يتم تعيين موظفين بعد', style: TextStyle(fontFamily: 'TajawalR', fontSize: 12, color: AppColors.textGray))
+          else
+            ...List.generate(
+              employees.length,
+              (i) => _EmployeeRow(
+                employee: employees[i],
+                onToggle: () => onToggleEmployee(i),
+              ),
+            ),
         ],
       ),
     );
@@ -765,7 +962,8 @@ class _EmployeesPanel extends StatelessWidget {
 
 class _EmployeeRow extends StatelessWidget {
   final Map<String, dynamic> employee;
-  const _EmployeeRow({required this.employee});
+  final VoidCallback onToggle;
+  const _EmployeeRow({required this.employee, required this.onToggle});
 
   @override
   Widget build(BuildContext context) {
@@ -825,18 +1023,21 @@ class _EmployeeRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          // Active / inactive dot
-          Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: active ? const Color(0xFF2E7D32) : AppColors.primary,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              active ? Icons.check : Icons.close,
-              color: Colors.white,
-              size: 12,
+          // Active / inactive toggle
+          GestureDetector(
+            onTap: onToggle,
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: active ? const Color(0xFF2E7D32) : AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                active ? Icons.check : Icons.close,
+                color: Colors.white,
+                size: 13,
+              ),
             ),
           ),
         ],
@@ -847,8 +1048,9 @@ class _EmployeeRow extends StatelessWidget {
 
 // ─────────────────────────── PAUSE DIALOG ───────────────────────────
 class _PauseDialog extends StatelessWidget {
+  final VoidCallback onConfirmPause;
   final VoidCallback onClose;
-  const _PauseDialog({required this.onClose});
+  const _PauseDialog({required this.onConfirmPause, required this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -856,7 +1058,8 @@ class _PauseDialog extends StatelessWidget {
       color: Colors.black.withValues(alpha: 0.3),
       child: Center(
         child: Container(
-          width: 360,
+          constraints: const BoxConstraints(maxWidth: 360),
+          margin: const EdgeInsets.symmetric(horizontal: 16),
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
             color: Colors.white,
@@ -899,7 +1102,7 @@ class _PauseDialog extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: onClose,
+                  onPressed: onConfirmPause,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
@@ -908,7 +1111,7 @@ class _PauseDialog extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   child: const Text(
-                    'حفظ',
+                    'حفظ وإيقاف مؤقت',
                     style: TextStyle(fontFamily: 'TajawalM', fontSize: 14),
                   ),
                 ),
@@ -987,31 +1190,53 @@ class _FieldLabel extends StatelessWidget {
 class _ElegantTextField extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
-  const _ElegantTextField({required this.controller, required this.hint});
+  final String? errorText;
+  final ValueChanged<String>? onChanged;
+  const _ElegantTextField({
+    required this.controller,
+    required this.hint,
+    this.errorText,
+    this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4F6F8),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFE0E0E0)),
-      ),
-      child: TextField(
-        controller: controller,
-        textDirection: TextDirection.rtl,
-        style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12),
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: const TextStyle(
-              fontFamily: 'TajawalR',
-              fontSize: 12,
-              color: AppColors.textGray),
-          border: InputBorder.none,
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF4F6F8),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: errorText != null ? Colors.red : const Color(0xFFE0E0E0),
+            ),
+          ),
+          child: TextField(
+            controller: controller,
+            onChanged: onChanged,
+            textDirection: TextDirection.rtl,
+            style: const TextStyle(fontFamily: 'TajawalR', fontSize: 12),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(
+                  fontFamily: 'TajawalR',
+                  fontSize: 12,
+                  color: AppColors.textGray),
+              border: InputBorder.none,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            ),
+          ),
         ),
-      ),
+        if (errorText != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            errorText!,
+            style: const TextStyle(fontFamily: 'TajawalM', fontSize: 11.5, color: Colors.red),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1091,7 +1316,7 @@ class _ManagerCard extends StatelessWidget {
                       color: AppColors.textDark),
                 ),
                 const Text(
-                  '+20 182763542',
+                  'مدير الفرع المعتمد',
                   style: TextStyle(
                       fontFamily: 'TajawalR',
                       fontSize: 10,
@@ -1108,13 +1333,7 @@ class _ManagerCard extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: const Center(
-              child: Text(
-                '?',
-                style: TextStyle(
-                    fontFamily: 'TajawalM',
-                    fontSize: 16,
-                    color: AppColors.primary),
-              ),
+              child: Icon(Icons.person_outline, size: 18, color: AppColors.primary),
             ),
           ),
         ],
@@ -1143,22 +1362,20 @@ class _ActionButtonState extends State<_ActionButton> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
+    return Material(
+      color: _hovered
+          ? widget.color.withValues(alpha: 0.85)
+          : widget.color,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
         onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+        onHover: (v) => setState(() => _hovered = v),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? widget.color.withValues(alpha: 0.85)
-                : widget.color,
-            borderRadius: BorderRadius.circular(8),
-          ),
           child: Text(
             widget.label,
+            textAlign: TextAlign.center,
             style: const TextStyle(
                 fontFamily: 'TajawalM', fontSize: 13, color: Colors.white),
           ),

@@ -260,7 +260,15 @@ class _AboutCompanyDialogState extends State<AboutCompanyDialog> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(9),
-                    child: Image.asset(img, fit: BoxFit.cover),
+                    child: Image.asset(
+                      img,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.image_outlined,
+                        color: AppColors.textGray,
+                        size: 28,
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: 4,

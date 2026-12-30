@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../compnanet/app_colors.dart';
+import '../../../prov/website_settings_provider.dart';
+
+import '../erp_shared_widgets.dart';
 
 class AboutUsSectionScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -10,16 +14,10 @@ class AboutUsSectionScreen extends StatefulWidget {
 }
 
 class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
-  // Section data
-  String _sectionTitle = 'قصة بدايتنا';
-  String _description =
-      'بدأت رحلتنا في عام 2017 بافتتاح أول عيادة بيطرية في حفر الباطن. وبناءً على هذا الأساس، توسعنا في عام 2019 بعيادة مخصصة للحيوانات الكبيرة، بما في ذلك الإبل والخيول. في عام 2020، أطلقنا بفخر عيادتنا للحيوانات الصغيرة لتلبية الاحتياجات المتزايدة لأصحاب الحيوانات الأليفة. بحلول عام 2022، أنشأنا أول مختبر بيطري في حفر الباطن، مما رفع مستوى الرعاية التشخيصية في المنطقة. ومؤخراً، في عام 2024، افتتحنا مركزاً متميزاً لرياء الإبل، مواصلين التزامنا بتطوير الخدمات البيطرية ورعاية الحيوانات في المنطقة الشرقية.';
-  String _imageAsset = 'assets/images/center.png';
-
-  void _showEditDialog() {
-    final titleCtrl = TextEditingController(text: _sectionTitle);
-    final descCtrl = TextEditingController(text: _description);
-    String currentImage = _imageAsset;
+  void _showEditDialog(WebsiteSettingsProvider webProv) {
+    final titleCtrl = TextEditingController(text: webProv.storyTitle);
+    final descCtrl = TextEditingController(text: webProv.storyDescription);
+    String currentImage = webProv.storyImage;
 
     final List<String> mockImages = [
       'assets/images/center.png',
@@ -30,7 +28,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.4),
-      builder: (ctx) => StatefulBuilder(
+      builder: (ctx) => ErpManagedControllers(controllers: [titleCtrl, descCtrl], child: StatefulBuilder(
         builder: (ctx2, setDlgState) => Directionality(
           textDirection: TextDirection.rtl,
           child: Dialog(
@@ -72,11 +70,11 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
                         const Spacer(),
                         ElevatedButton(
                           onPressed: () {
-                            setState(() {
-                              _sectionTitle = titleCtrl.text.trim();
-                              _description = descCtrl.text.trim();
-                              _imageAsset = currentImage;
-                            });
+                            webProv.updateAboutStory(
+                              title: titleCtrl.text.trim(),
+                              description: descCtrl.text.trim(),
+                              image: currentImage,
+                            );
                             Navigator.of(ctx).pop();
                           },
                           style: ElevatedButton.styleFrom(
@@ -179,7 +177,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 
@@ -223,6 +221,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final webProv = context.watch<WebsiteSettingsProvider>();
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Column(
@@ -268,7 +267,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
                           children: [
                             // Edit button
                             GestureDetector(
-                              onTap: _showEditDialog,
+                              onTap: () => _showEditDialog(webProv),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 16, vertical: 8),
@@ -311,7 +310,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
 
                         // Section title preview
                         Text(
-                          _sectionTitle,
+                          webProv.storyTitle,
                           style: TextStyle(
                             fontFamily: 'TajawalM',
                             fontSize: 14,
@@ -326,7 +325,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: Image.asset(
-                            _imageAsset,
+                            webProv.storyImage,
                             height: 200,
                             width: double.infinity,
                             fit: BoxFit.cover,
@@ -346,7 +345,7 @@ class _AboutUsSectionScreenState extends State<AboutUsSectionScreen> {
 
                         // Description preview
                         Text(
-                          _description,
+                          webProv.storyDescription,
                           style: const TextStyle(
                             fontFamily: 'TajawalR',
                             fontSize: 12.5,
